@@ -36,6 +36,16 @@
       "type": "promptString",
       "description": "Carpeta final_work aprobada (ej. 1-1)",
       "default": "1-1"
+    },
+    {
+      "id": "modelChoice",
+      "type": "pickString",
+      "description": "Modelo para esta task",
+      "options": [
+        "6.3 astra",
+        "opus 5.5"
+      ],
+      "default": "6.3 astra"
     }
   ],
   "tasks": [
@@ -88,7 +98,9 @@
         "Bypass",
         "-File",
         "${workspaceFolder}/scripts/run_python.ps1",
-        "scripts/fast_iterate.py"
+        "scripts/fast_iterate.py",
+        "--model",
+        "${input:modelChoice}"
       ],
       "command": "powershell",
       "label": "Fast iterate",
@@ -107,7 +119,9 @@
         "${workspaceFolder}/scripts/run_python.ps1",
         "scripts/final_work.py",
         "--iteration",
-        "${input:iterationNum}"
+        "${input:iterationNum}",
+        "--model",
+        "${input:modelChoice}"
       ],
       "command": "powershell",
       "label": "Final work",
@@ -129,7 +143,9 @@
         "${workspaceFolder}/scripts/run_python.ps1",
         "scripts/postfx.py",
         "--final",
-        "${input:finalFolder}"
+        "${input:finalFolder}",
+        "--model",
+        "${input:modelChoice}"
       ],
       "problemMatcher": [],
       "presentation": {

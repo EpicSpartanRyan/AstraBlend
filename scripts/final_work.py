@@ -32,7 +32,7 @@ def extract_frames(videos, out_dir: Path, per_video=8):
         cap.release()
 
 
-def invoke_codex(brief_path: Path):
+def invoke_codex(brief_path: Path, model: str = '6.3 astra'):
     """Invoca Codex (Astra) con el brief, si el CLI esta instalado."""
     if os.environ.get("ASTRA_NO_CODEX"):
         print("ASTRA_NO_CODEX activo: no se invoca Codex"); return
@@ -42,11 +42,18 @@ def invoke_codex(brief_path: Path):
     prompt = ("Lee AGENTS.md y ejecuta este brief completo, sin subagentes:\n\n"
               + brief_path.read_text(encoding="utf-8"))
     print("Invocando Codex...")
+    print(f"Modelo elegido: {model}")
+    if "opus" in model.lower():
+        claude = shutil.which("claude")
+        if claude:
+            subprocess.run([claude, "-p", prompt], cwd=ROOT); return
+        print("AVISO: claude no esta en PATH; usando codex")
     subprocess.run([codex, "exec", "--sandbox", "workspace-write", prompt], cwd=ROOT)
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--iteration", type=int, required=True)
+    ap.add_argument("--model", default="6.3 astra")
     a = ap.parse_args()
     it = ROOT / "iteration" / str(a.iteration)
     if not it.exists():
@@ -77,7 +84,7 @@ Lee AGENTS.md. Un solo agente, sin multiagentes.
 """
     (fw / "brief.md").write_text(brief, encoding="utf-8")
     print(f"Final work listo en {fw}")
-    invoke_codex(fw / "brief.md")
+    invoke_codex(fw / "brief.md", args.model)
     return 0
 
 if __name__ == "__main__":

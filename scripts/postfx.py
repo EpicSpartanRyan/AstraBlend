@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-def invoke_codex(brief_path: Path):
+def invoke_codex(brief_path: Path, model: str = '6.3 astra'):
     if os.environ.get("ASTRA_NO_CODEX"):
         print("ASTRA_NO_CODEX activo"); return
     codex = shutil.which("codex")
@@ -14,11 +14,18 @@ def invoke_codex(brief_path: Path):
     prompt = ("Lee AGENTS.md y skills/color-grading/SKILL.md, y ejecuta este "
               "brief completo, sin subagentes:\n\n" + brief_path.read_text(encoding="utf-8"))
     print("Invocando Codex...")
+    print(f"Modelo elegido: {model}")
+    if "opus" in model.lower():
+        claude = shutil.which("claude")
+        if claude:
+            subprocess.run([claude, "-p", prompt], cwd=ROOT); return
+        print("AVISO: claude no esta en PATH; usando codex")
     subprocess.run([codex, "exec", "--sandbox", "workspace-write", prompt], cwd=ROOT)
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--final", required=True, help="carpeta final_work, ej. 1-1")
+    ap.add_argument("--model", default="6.3 astra")
     a = ap.parse_args()
     fw = ROOT / "final_work" / a.final
     if not fw.exists():
@@ -44,7 +51,7 @@ Lee AGENTS.md y skills/color-grading/SKILL.md. Un solo agente.
 """
     (out / "brief.md").write_text(brief, encoding="utf-8")
     print(f"PostFX listo en {out}")
-    invoke_codex(out / "brief.md")
+    invoke_codex(out / "brief.md", args.model)
     return 0
 
 if __name__ == "__main__":
