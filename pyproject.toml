@@ -13,6 +13,8 @@ dependencies = [
     "numpy",
     "trimesh",
     "rich",
+    "py7zr",
+    "rarfile",
 ]
 
 [project.optional-dependencies]

@@ -40,7 +40,21 @@ def extract_world(assets_dir: Path):
         except zipfile.BadZipFile:
             print(f"AVISO: {z.name} no es zip valido")
     for r in assets_dir.rglob("*.rar"):
-        print(f"AVISO: extrae {r.name} a assets/minecraft_world/ con 7-Zip")
+        out = assets_dir / "minecraft_world"; out.mkdir(exist_ok=True)
+        done = False
+        try:
+            import rarfile
+            with rarfile.RarFile(r) as rf:
+                rf.extractall(out); done = True
+        except Exception as e:
+            print(f"rarfile no pudo con {r.name}: {e}")
+        if not done:
+            seven = next((ROOT / "tools").rglob("7z*.exe"), None)
+            if seven:
+                import subprocess
+                subprocess.run([str(seven), "x", str(r), f"-o{out}", "-y"])
+                done = True
+        print(f"Mundo rar {'extraido' if done else 'SIN extraer'}: {r.name}")
 
 def extract_script_text(script_dir: Path):
     """Guion a texto plano para que el agente lo lea sin parsear binarios."""

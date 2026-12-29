@@ -22,6 +22,8 @@ Eres UN solo agente. No crees subagentes ni equipos.
   composición: qué efectos hay, cómo entran, cuánto duran y cómo se mueven.
   Emular ese lenguaje de efectos, sin copiar planos ni replicar la escena.
 - El preview ES el gate de composición y timing.
+- Si falta un modelo: créalo en Blockbench portable (`tools/blockbench/`)
+  vía su MCP, y expórtalo como **.glb** a `assets/` antes de animar.
 
 ## Piso final (final work)
 - Base: la iteración aprobada. No re-animes desde cero si la iteración ya aprobó timing.

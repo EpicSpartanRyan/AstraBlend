@@ -87,3 +87,37 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 Write-Host ""
 if ($script:Warnings.Count -eq 0) { Ok "Initial setup completo sin avisos" }
 else { Write-Host "Initial setup con $($script:Warnings.Count) aviso(s):"; $script:Warnings | ForEach-Object { Write-Host " - $_" } }
+
+# --- Blockbench portable + MCP ---
+$BbDir = Join-Path $Tools "blockbench"
+New-Item -ItemType Directory -Force $BbDir | Out-Null
+if (-not (Get-ChildItem $BbDir -Filter "*.exe" -ErrorAction SilentlyContinue)) {
+    try {
+        $rel = Invoke-RestMethod "https://api.github.com/repos/JannisX11/blockbench/releases/latest" -Headers @{ "User-Agent" = "AstraBlend" }
+        $asset = $rel.assets | Where-Object { $_.name -match "portable.*\.exe$" } | Select-Object -First 1
+        if ($asset) {
+            Invoke-WebRequest $asset.browser_download_url -OutFile (Join-Path $BbDir $asset.name)
+            Ok "Blockbench portable: $($asset.name)"
+        } else { Warn "Blockbench sin asset portable en latest release; baja manual a tools/blockbench/" }
+    } catch { Warn "Blockbench fallo: $($_.Exception.Message)" }
+} else { Ok "Blockbench portable presente" }
+try {
+    $rel = Invoke-RestMethod "https://api.github.com/repos/RenasDemirbas/BlockBenchMCP/releases/latest" -Headers @{ "User-Agent" = "AstraBlend" }
+    foreach ($asset in $rel.assets) {
+        if ($asset.name -match "\.(js|zip)$") {
+            Invoke-WebRequest $asset.browser_download_url -OutFile (Join-Path $BbDir $asset.name)
+        }
+    }
+    Ok "Blockbench MCP descargado a tools/blockbench/ (carga blockbench_mcp.js en File > Plugins)"
+    Write-Host "Registra en Codex: codex mcp add blockbench -- node tools/blockbench/mcp-server.js"
+} catch { Warn "Blockbench MCP fallo: $($_.Exception.Message)" }
+
+# --- 7-Zip portable (para .rar de mundos) ---
+$SevenDir = Join-Path $Tools "7zip"
+if (-not (Get-ChildItem $SevenDir -Recurse -Filter "7z*.exe" -ErrorAction SilentlyContinue)) {
+    try {
+        New-Item -ItemType Directory -Force $SevenDir | Out-Null
+        Invoke-WebRequest "https://www.7-zip.org/a/7zr.exe" -OutFile (Join-Path $SevenDir "7zr.exe")
+        Ok "7zr portable para .rar"
+    } catch { Warn "7zr fallo: $($_.Exception.Message)" }
+}
