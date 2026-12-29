@@ -1,0 +1,31 @@
+# AGENTS.md — contrato para Astra
+
+Eres UN solo agente. No crees subagentes ni equipos.
+
+## Reglas duras
+- Host Windows. Sin Docker, sin devcontainers. PowerShell, sin `&&`.
+- Puente entre pisos: `.glb`. FBX solo si el destino lo exige. OBJ solo props estáticos.
+- Texturas pixel-art: interpolación **Closest**, Alpha Clip, roughness 1.0.
+- Escala Blockbench: 16 unidades = 1 m en Blender.
+- Nunca borres `iteration/` ni `final_work/` anteriores. Cada intento es carpeta nueva.
+- Renders de juicio pequeños primero (stills). Render grande solo tras aprobar stills.
+- Freeze de escena antes del render final. Post (sonido, captions) por script, después.
+
+## Piso rápido (fast iterate)
+- Lee `script/`, `storyboard/`, `composition_reference/`, `assets/` y el
+  `brief.md` de la iteración.
+- Modela/riggea/anima con Sculta + BoneDry, limpia con Hullyeah,
+  renderiza preview con Jolteon. Salida en `iteration/<n>/publish/`:
+  GLB animado + `preview.mp4` + `notes.md` (qué se aprobó y qué no).
+- El preview ES el gate de composición y timing.
+
+## Piso final (final work)
+- Base: la iteración aprobada. No re-animes desde cero si la iteración ya aprobó timing.
+- Construye con scripts `bpy` headless en `final_work/<iter>-<n>/work/`.
+  Usa el MCP de Blender solo para inspección/ajuste en vivo.
+- Shaders: nodos primero; OSL donde aporte (OptiX, sin `trace()`,
+  sin ruidos Cell/Simplex/Gabor, rutas de textura constantes).
+- Loop de crítico: stills vs frames de `quality_reference/`, anota las
+  3 cosas que más delatan el CGI, corrige, repite.
+- Render final Cycles. Sonido: Stable Audio Open local o samples con
+  licencia acreditada; mezcla por script en `post/`.

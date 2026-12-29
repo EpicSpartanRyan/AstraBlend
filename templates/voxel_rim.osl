@@ -1,0 +1,8 @@
+shader voxel_rim(
+    color base = color(0.8, 0.2, 0.1),
+    float rim_strength = 0.5,
+    output closure color BSDF = diffuse(N))
+{
+    float fres = pow(1.0 - abs(dot(normalize(I), N)), 3.0);
+    BSDF = diffuse(N) * mix(base, color(1.0), fres * rim_strength);
+}

@@ -1,0 +1,12 @@
+tools/
+.venv/
+__pycache__/
+script/*
+storyboard/*
+assets/*
+composition_reference/*
+quality_reference/*
+iteration/*
+final_work/*
+manifest.json
+!*/.gitkeep
