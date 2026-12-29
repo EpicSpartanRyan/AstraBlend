@@ -1,6 +1,6 @@
 """Fast iterate: crea iteration/<n>/ con brief, contact sheet, frames de
 referencia y render de juicio (Jolteon si esta; si no, preview storyboard)."""
-import json, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,6 +62,19 @@ def storyboard_preview(images, out: Path, fps=2):
     imageio.mimsave(out, frames, fps=fps)
     print(f"Preview storyboard (gate provisional): {out}")
 
+
+def invoke_codex(brief_path: Path):
+    """Invoca Codex (Astra) con el brief, si el CLI esta instalado."""
+    if os.environ.get("ASTRA_NO_CODEX"):
+        print("ASTRA_NO_CODEX activo: no se invoca Codex"); return
+    codex = shutil.which("codex")
+    if not codex:
+        print("AVISO: codex no esta en PATH; dale el brief manualmente"); return
+    prompt = ("Lee AGENTS.md y ejecuta este brief completo, sin subagentes:\n\n"
+              + brief_path.read_text(encoding="utf-8"))
+    print("Invocando Codex...")
+    subprocess.run([codex, "exec", "--sandbox", "workspace-write", prompt], cwd=ROOT)
+
 def main():
     n = next_num(ROOT / "iteration")
     it = ROOT / "iteration" / str(n)
@@ -93,7 +106,7 @@ Gate: composicion y timing se juzgan en este preview, antes de Blender.
 """
     (it / "brief.md").write_text(brief, encoding="utf-8")
     print(f"Iteracion {n} lista en {it}")
-    print("Siguiente: dale a Astra el brief.md de esta iteracion.")
+    invoke_codex(it / "brief.md")
 
 if __name__ == "__main__":
     sys.exit(main())
