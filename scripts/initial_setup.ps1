@@ -121,3 +121,11 @@ if (-not (Get-ChildItem $SevenDir -Recurse -Filter "7z*.exe" -ErrorAction Silent
         Ok "7zr portable para .rar"
     } catch { Warn "7zr fallo: $($_.Exception.Message)" }
 }
+
+# --- Skills de referencia (color) ---
+if (Get-Command npx -ErrorAction SilentlyContinue) {
+    npx -y skills add meodai/skill.color-expert -y
+    npx -y skills add scenario-labs/skills --skill scenario-video-color-grade -y
+    npx -y skills add jakubkrehel/skills --skill better-colors -y
+    Ok "Skills de color instaladas"
+} else { Warn "Sin npx: instala Node para las skills de color" }
