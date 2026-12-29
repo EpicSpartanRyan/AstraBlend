@@ -12,11 +12,14 @@ Eres UN solo agente. No crees subagentes ni equipos.
 - Freeze de escena antes del render final. Post (sonido, captions) por script, después.
 
 ## Piso rápido (fast iterate)
-- Lee `script/`, `storyboard/`, `composition_reference/`, `assets/` y el
+- Lee `script/`, `storyboard/`, `assets/` y el
   `brief.md` de la iteración.
 - Modela/riggea/anima con Sculta + BoneDry, limpia con Hullyeah,
   renderiza preview con Jolteon. Salida en `iteration/<n>/publish/`:
   GLB animado + `preview.mp4` + `notes.md` (qué se aprobó y qué no).
+- `composition_reference/` es ESTILO de composición, no la composición
+  exacta: encuadres, ritmo de cámara y lenguaje visual a emular, sin copiar
+  planos ni replicar la escena de referencia.
 - El preview ES el gate de composición y timing.
 
 ## Piso final (final work)

@@ -7,7 +7,7 @@ Sin Docker, sin devcontainers, sin multiagentes.
    (Sculta, Hullyeah, BoneDry, Jolteon, planner), Blender portable con
    MCP oficial + BlendPresence (Discord) + MCprep/Mineways, uv y librerías.
 2. **Prepare assets** — pide rutas y copia a `script/`, `storyboard/`,
-   `assets/`, `composition_reference/`, `quality_reference/`. Genera
+   `assets/`, `composition_reference/` (estilo, no copia), `quality_reference/`. Genera
    `manifest.json`.
 3. **Fast iterate** — crea `iteration/<n>/`, arma el brief para Astra y
    deja el render de juicio (Jolteon si está; si no, preview del storyboard).

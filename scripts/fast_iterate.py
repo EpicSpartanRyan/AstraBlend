@@ -96,7 +96,8 @@ Lee AGENTS.md. Un solo agente.
 
 - Guion: {'script/script.txt' if script_txt.exists() else 'script/ (sin extraer)'}
 - Storyboard: storyboard/ + stills/storyboard_contact_sheet.jpg
-- Composicion: composition_reference/ + stills/composition_frames/
+- Estilo de composicion (emular lenguaje, NO copiar planos):
+  composition_reference/ + stills/composition_frames/
 - Assets: assets/ (GLB + minecraft_world/ si aplica)
 
 Trabajo: animacion completa en el stack Rust (Sculta/BoneDry/Hullyeah),
