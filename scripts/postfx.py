@@ -1,58 +1,36 @@
-"""PostFX: crea postfx/<final>-<n>/ con brief de color grading + audio IA local,
-e invoca Codex."""
-import argparse, os, shutil, subprocess, sys
-from pathlib import Path
+"""Planifica color y sonido sobre un render aprobado."""
+import argparse
+import re
 
-ROOT = Path(__file__).resolve().parent.parent
+from agent_flow import ROOT, agent_options, invoke_agent, new_run, write_plan
 
-def invoke_codex(brief_path: Path, model: str = '6.3 astra'):
-    if os.environ.get("ASTRA_NO_CODEX"):
-        print("ASTRA_NO_CODEX activo"); return
-    codex = shutil.which("codex")
-    if not codex:
-        print("AVISO: codex no esta en PATH; dale el brief manualmente"); return
-    prompt = ("Lee AGENTS.md y skills/color-grading/SKILL.md, y ejecuta este "
-              "brief completo, sin subagentes:\n\n" + brief_path.read_text(encoding="utf-8"))
-    print("Invocando Codex...")
-    print(f"Modelo elegido: {model}")
-    if "opus" in model.lower():
-        claude = shutil.which("claude")
-        if claude:
-            subprocess.run([claude, "-p", prompt], cwd=ROOT); return
-        print("AVISO: claude no esta en PATH; usando codex")
-    subprocess.run([codex, "exec", "--sandbox", "workspace-write", prompt], cwd=ROOT)
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--final", required=True, help="carpeta final_work, ej. 1-1")
-    ap.add_argument("--model", default="6.3 astra")
-    a = ap.parse_args()
-    fw = ROOT / "final_work" / a.final
-    if not fw.exists():
-        print(f"ERROR: no existe {fw}"); return 1
-    base = ROOT / "postfx"; base.mkdir(exist_ok=True)
-    nums = [int(p.name.rsplit("-", 1)[1]) for p in base.iterdir()
-            if p.is_dir() and p.name.startswith(a.final + "-") and p.name.rsplit("-", 1)[1].isdigit()]
-    out = base / f"{a.final}-{max(nums, default=0) + 1}"
-    for sub in ("frames", "audio", "export"):
-        (out / sub).mkdir(parents=True, exist_ok=True)
-    brief = f"""# PostFX {out.name} — brief para Astra
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--final", required=True, help="Identificador de final_work, p. ej. 1-1")
+    args = agent_options(parser)
+    if not re.fullmatch(r"[1-9][0-9]*-[1-9][0-9]*", args.final):
+        parser.error("--final debe tener la forma 1-1")
+    fw = ROOT / "final_work" / args.final
+    if not fw.is_dir():
+        parser.error(f"No existe {fw}")
+    if not args.dry_run and not any(p.is_file() for p in (fw / "render").rglob("*")):
+        parser.error(f"Falta el render en {fw / 'render'}")
+    run = new_run(ROOT / "postfx", ("frames", "audio", "export"), f"{fw.name}-")
+    brief = f"""# PostFX {run.name}
 
-Lee AGENTS.md y skills/color-grading/SKILL.md. Un solo agente.
-
-- Entrada: final_work/{a.final}/render/ (render Cycles aprobado)
-- Color grading completo con scripts/color_grade.py: balance, exposicion,
-  contraste, saturacion, split toning, LUT .cube si aplica, grano/vineta.
-  Contact sheet antes/despues en frames/ para juzgar antes de exportar.
-- Audio con IA local: scripts/generate_audio.py (Stable Audio Open 1.0,
-  uv sync --extra audio si falta). Genera en audio/, mezcla por script
-  sobre el video gradeado.
-- Export final a export/ (mp4 con audio). Nada de modelos nuevos aqui.
+- Lee skills/color-grading/SKILL.md. Usa final_work/{fw.name}/render/
+  como fuente de solo lectura. No crees modelos.
+- Aplica scripts/color_grade.py para balance, exposición, contraste,
+  saturación, LUT .cube y grano. Completa otros ajustes por script en work/.
+  Compara antes y después en una hoja de contacto en frames/ antes de exportar.
+- Genera sonido en audio/ con scripts/generate_audio.py (Stable Audio Open 1.0,
+  uv sync --extra audio si falta). Mezcla por script con el vídeo corregido.
+- Entrega en export/ el MP4 con audio y comprueba duración y sincronía.
 """
-    (out / "brief.md").write_text(brief, encoding="utf-8")
-    print(f"PostFX listo en {out}")
-    invoke_codex(out / "brief.md", args.model)
-    return 0
+    write_plan(run, "postfx", args, brief, previous=fw)
+    invoke_agent(run, args)
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

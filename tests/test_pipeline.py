@@ -1,0 +1,101 @@
+"""Prueba las cinco tareas de Windows en un proyecto temporal sin agentes."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+import zipfile
+
+from PIL import Image
+from scripts import agent_flow
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PipelineTest(unittest.TestCase):
+    def test_nebula_rejects_cycle(self):
+        with patch.dict(agent_flow.STAGES, {"historia": ("Astra", ("storyboard",), "")}):
+            with self.assertRaisesRegex(ValueError, "dependency cycle"):
+                agent_flow.resolve_plan("iteracion", ROOT)
+
+    def test_cli_profile_and_exit_code(self):
+        run = ROOT / "postfx/1-1-1"
+        args = SimpleNamespace(dry_run=False, model="opus 5.5")
+        with patch.dict(os.environ, ASTRA_CLAUDE_MODEL="modelo-de-prueba"), \
+                patch.object(shutil, "which", return_value="claude.exe") as which, \
+                patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=7)) as execute:
+            with self.assertRaises(SystemExit) as error:
+                agent_flow.invoke_agent(run, args)
+        self.assertEqual(error.exception.code, 7)
+        which.assert_called_once_with("claude")
+        self.assertIn("modelo-de-prueba", execute.call_args.args[0])
+        self.assertIn("postfx/1-1-1/work/plan.md", execute.call_args.kwargs["input"])
+
+    def test_tasks(self):
+        config = json.loads((ROOT / ".vscode/tasks.json").read_text(encoding="utf-8"))
+        tasks = config["tasks"]
+        self.assertEqual([t["label"] for t in tasks],
+                         ["Initial setup", "Prepare assets", "Fast iterate", "Final work", "PostFX"])
+        with tempfile.TemporaryDirectory(prefix="Astra prueba ") as temp:
+            project = Path(temp) / "Vídeo & arte"
+            for folder in ("scripts", "templates"):
+                shutil.copytree(ROOT / folder, project / folder, ignore=shutil.ignore_patterns("__pycache__"))
+            for name in ("pyproject.toml", "uv.lock", ".python-version", "AGENTS.md"):
+                shutil.copy2(ROOT / name, project)
+            inputs = {item["id"]: item.get("default") for item in config["inputs"]}
+            for key in ("assetsPath", "storyboardPath", "compositionPath", "qualityPath"):
+                folder = Path(temp) / ("Origen " + key)
+                folder.mkdir()
+                inputs[key] = str(folder)
+            story = Path(temp) / "Mi guión.txt"
+            story.write_text("Escena única.", encoding="utf-8")
+            inputs["scriptPath"] = str(story)
+            Image.new("RGB", (50, 40), "orange").save(Path(inputs["storyboardPath"]) / "01.png")
+            with zipfile.ZipFile(Path(inputs["assetsPath"]) / "world.zip", "w") as archive:
+                archive.writestr("mundo/level.dat", b"data")
+
+            def run(index, *extra, expect_error=False):
+                task = tasks[index - 1]
+                self.assertEqual(task["type"], "process")
+                args = [task["command"]]
+                for arg in task["args"]:
+                    if arg.startswith("${input:"):
+                        arg = inputs[arg[8:-1]]
+                    args.append(arg.replace("${workspaceFolder}", str(project)))
+                env = {**os.environ, "ASTRA_NO_CODEX": "1"}
+                result = subprocess.run([*args, *extra], cwd=temp, env=env, capture_output=True)
+                output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+                self.assertEqual(result.returncode != 0, expect_error, output)
+                return output
+
+            run(1, "-PythonOnly")
+            run(2)
+            run(2)
+            self.assertEqual((project / "script/script.txt").read_text(encoding="utf-8"), "Escena única.")
+            self.assertTrue((project / "assets/minecraft_world/mundo/level.dat").is_file())
+            self.assertEqual(len(json.loads((project / "manifest.json").read_text("utf-8"))["files"]), 3)
+            run(3, "--dry-run")
+            run(4)
+            inputs["modelChoice"] = "opus 5.5"
+            run(5)
+            for folder, goal in (("iteration/1", "iteracion"), ("final_work/1-1", "final"),
+                                 ("postfx/1-1-1", "postfx")):
+                plan = (project / folder / "work/plan.md").read_text("utf-8")
+                self.assertLess(plan.index("**historia**"), plan.index("**storyboard**"))
+                self.assertIn(f"- **{goal}** (", plan)
+                self.assertIn("Ensayo en seco", plan)
+                self.assertIn(folder + "/work/plan.md", (project / folder / "brief.md").read_text("utf-8"))
+            self.assertTrue((project / "iteration/1/stills/storyboard_contact_sheet.jpg").is_file())
+            self.assertTrue((project / "final_work/1-1/work/build_scene.py").is_file())
+            run(4)
+            self.assertTrue((project / "final_work/1-2/work/plan.md").is_file())
+            inputs["finalFolder"] = "../iteration/1"
+            self.assertIn("--final debe tener la forma", run(5, expect_error=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

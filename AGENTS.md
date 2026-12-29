@@ -11,6 +11,14 @@ Eres UN solo agente. No crees subagentes ni equipos.
 - Renders de juicio pequeños primero (stills). Render grande solo tras aprobar stills.
 - Freeze de escena antes del render final. Post (sonido, captions) por script, después.
 
+## Planificación
+- Initial setup y Prepare assets son scripts deterministas.
+- Fast iterate, Final work y PostFX usan el planner de Nebula antes de ejecutar.
+  Lee el `work/plan.md` y el `brief.md` de la corrida. Sigue los pasos activos
+  de historia → storyboard → iteración → final → PostFX hasta la meta actual.
+  Mantén los antecedentes en solo lectura y respeta las aprobaciones humanas.
+- Cada intento de PostFX también usa una carpeta nueva en `postfx/<iter>-<final>-<n>/`.
+
 ## Piso rápido (fast iterate)
 - Lee `script/`, `storyboard/`, `assets/` y el
   `brief.md` de la iteración.

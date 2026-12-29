@@ -1,102 +1,106 @@
-"""Prepare assets: copia guion/storyboard/assets/referencias y genera manifest.json."""
-import argparse, hashlib, json, shutil, sys, zipfile
+"""Copia entradas de la corrida y registra los archivos recibidos."""
+import argparse
+import hashlib
+import json
+import shutil
+import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
+DESTINATIONS = {
+    "script": "script",
+    "storyboard": "storyboard",
+    "assets": "assets",
+    "composition": "composition_reference",
+    "quality": "quality_reference",
+}
 
-def sha256(p: Path) -> str:
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
-def copy_into(src: Path, dst: Path, manifest: list, kind: str):
+def copy_into(src, dst):
     dst.mkdir(parents=True, exist_ok=True)
-    if src.is_file():
-        target = dst / src.name
-        shutil.copy2(src, target)
-        manifest.append({"kind": kind, "path": str(target.relative_to(ROOT)),
-                         "bytes": target.stat().st_size, "sha256": sha256(target)})
-    elif src.is_dir():
-        for p in sorted(src.rglob("*")):
-            if p.is_file():
-                target = dst / p.relative_to(src)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(p, target)
-                manifest.append({"kind": kind, "path": str(target.relative_to(ROOT)),
-                                 "bytes": target.stat().st_size, "sha256": sha256(target)})
+    files = [src] if src.is_file() else sorted(src.rglob("*"))
+    for path in files:
+        if not path.is_file() or path.name == ".gitkeep":
+            continue
+        target = dst / (path.name if src.is_file() else path.relative_to(src))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists() or not path.samefile(target):
+            shutil.copy2(path, target)
+        yield target
+
+
+def extract_world(archive):
+    out = ROOT / "assets" / "minecraft_world"
+    if archive.suffix.lower() == ".rar":
+        import rarfile
+        seven = ROOT / "tools" / "7zip" / "7z.exe"
+        if seven.is_file():
+            rarfile.SEVENZIP_TOOL = str(seven)
+        opener = rarfile.RarFile
     else:
-        print(f"AVISO: no existe {src}, se salta {kind}")
+        opener = zipfile.ZipFile
+    with opener(archive) as world:
+        for member in world.infolist():
+            if not (out / member.filename).resolve().is_relative_to(out.resolve()):
+                raise ValueError(f"Ruta no permitida en {archive}: {member.filename}")
+            if member.is_dir():
+                continue
+            target = out / member.filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with world.open(member) as source, target.open("wb") as dest:
+                shutil.copyfileobj(source, dest)
+    print(f"Mundo extraído: {archive.name} -> {out}")
 
-def extract_world(assets_dir: Path):
-    """Si hay zip/rar de mundo Minecraft, extrae zip; rar se deja para 7-Zip manual."""
-    for z in assets_dir.rglob("*.zip"):
-        out = assets_dir / "minecraft_world"
-        try:
-            with zipfile.ZipFile(z) as zf:
-                zf.extractall(out)
-            print(f"Mundo extraido: {z.name} -> {out}")
-        except zipfile.BadZipFile:
-            print(f"AVISO: {z.name} no es zip valido")
-    for r in assets_dir.rglob("*.rar"):
-        out = assets_dir / "minecraft_world"; out.mkdir(exist_ok=True)
-        done = False
-        try:
-            import rarfile
-            with rarfile.RarFile(r) as rf:
-                rf.extractall(out); done = True
-        except Exception as e:
-            print(f"rarfile no pudo con {r.name}: {e}")
-        if not done:
-            seven = next((ROOT / "tools").rglob("7z*.exe"), None)
-            if seven:
-                import subprocess
-                subprocess.run([str(seven), "x", str(r), f"-o{out}", "-y"])
-                done = True
-        print(f"Mundo rar {'extraido' if done else 'SIN extraer'}: {r.name}")
 
-def extract_script_text(script_dir: Path):
-    """Guion a texto plano para que el agente lo lea sin parsear binarios."""
-    out = []
-    for p in sorted(script_dir.iterdir()):
-        if p.suffix.lower() == ".txt":
-            out.append(p.read_text(encoding="utf-8", errors="ignore"))
-        elif p.suffix.lower() == ".pdf":
-            try:
-                import fitz
-                out.append("\n".join(page.get_text() for page in fitz.open(p)))
-            except ImportError:
-                print("AVISO: falta PyMuPDF, guion PDF sin extraer")
-        elif p.suffix.lower() == ".docx":
-            try:
-                import docx
-                out.append("\n".join(par.text for par in docx.Document(p).paragraphs))
-            except ImportError:
-                print("AVISO: falta python-docx, guion docx sin extraer")
-    if out:
-        (script_dir / "script.txt").write_text("\n\n".join(out), encoding="utf-8")
-        print("Guion extraido a script/script.txt")
+def extract_script_text(path):
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        import pymupdf
+        with pymupdf.open(path) as pdf:
+            text = "\n".join(page.get_text() for page in pdf)
+    elif suffix == ".docx":
+        import docx
+        text = "\n".join(par.text for par in docx.Document(path).paragraphs)
+    else:
+        if path.name.lower() == "script.txt":
+            return
+        text = path.read_text(encoding="utf-8-sig")
+    (ROOT / "script" / "script.txt").write_text(text, encoding="utf-8")
+
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--script", required=True)
-    ap.add_argument("--storyboard", required=True)
-    ap.add_argument("--assets", required=True)
-    ap.add_argument("--composition", required=True)
-    ap.add_argument("--quality", required=True)
-    a = ap.parse_args()
+    parser = argparse.ArgumentParser()
+    for kind in DESTINATIONS:
+        parser.add_argument("--" + kind, required=True)
+    args = parser.parse_args()
+    sources = {}
+    for kind, folder in DESTINATIONS.items():
+        raw = getattr(args, kind).strip().strip('"')
+        src = Path(raw).expanduser().resolve()
+        dst = (ROOT / folder).resolve()
+        if not raw or not src.exists():
+            parser.error(f"Ruta inválida para --{kind}: {raw!r}")
+        if kind == "script" and (not src.is_file() or src.suffix.lower() not in {".txt", ".pdf", ".docx"}):
+            parser.error("--script requiere un archivo .txt, .pdf o .docx")
+        if src != dst and dst.is_relative_to(src):
+            parser.error(f"El origen {src} contiene el destino {dst}")
+        sources[kind] = src
+
     manifest = []
-    copy_into(Path(a.script), ROOT / "script", manifest, "script")
-    copy_into(Path(a.storyboard), ROOT / "storyboard", manifest, "storyboard")
-    copy_into(Path(a.assets), ROOT / "assets", manifest, "assets")
-    copy_into(Path(a.composition), ROOT / "composition_reference", manifest, "composition")
-    copy_into(Path(a.quality), ROOT / "quality_reference", manifest, "quality")
-    extract_world(ROOT / "assets")
-    extract_script_text(ROOT / "script")
+    for kind, src in sources.items():
+        for target in copy_into(src, ROOT / DESTINATIONS[kind]):
+            if kind == "script":
+                extract_script_text(target)
+            if kind == "assets" and target.suffix.lower() in {".zip", ".rar"}:
+                extract_world(target)
+            with target.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            manifest.append({"kind": kind, "path": target.relative_to(ROOT).as_posix(),
+                             "bytes": target.stat().st_size, "sha256": digest})
     (ROOT / "manifest.json").write_text(
         json.dumps({"files": manifest}, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Listo: {len(manifest)} archivos en manifest.json")
 
+
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

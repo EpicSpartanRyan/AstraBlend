@@ -40,7 +40,7 @@
     {
       "id": "modelChoice",
       "type": "pickString",
-      "description": "Modelo para esta task",
+      "description": "Perfil del agente (modelo configurado en el CLI)",
       "options": [
         "6.3 astra",
         "opus 5.5"
@@ -51,22 +51,24 @@
   "tasks": [
     {
       "args": [
+        "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
         "${workspaceFolder}/scripts/initial_setup.ps1"
       ],
-      "command": "powershell",
+      "command": "powershell.exe",
       "label": "Initial setup",
       "presentation": {
         "panel": "dedicated",
         "reveal": "always"
       },
       "problemMatcher": [],
-      "type": "shell"
+      "type": "process"
     },
     {
       "args": [
+        "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
@@ -83,17 +85,18 @@
         "--quality",
         "${input:qualityPath}"
       ],
-      "command": "powershell",
+      "command": "powershell.exe",
       "label": "Prepare assets",
       "presentation": {
         "panel": "dedicated",
         "reveal": "always"
       },
       "problemMatcher": [],
-      "type": "shell"
+      "type": "process"
     },
     {
       "args": [
+        "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
@@ -102,17 +105,18 @@
         "--model",
         "${input:modelChoice}"
       ],
-      "command": "powershell",
+      "command": "powershell.exe",
       "label": "Fast iterate",
       "presentation": {
         "panel": "dedicated",
         "reveal": "always"
       },
       "problemMatcher": [],
-      "type": "shell"
+      "type": "process"
     },
     {
       "args": [
+        "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
@@ -123,20 +127,21 @@
         "--model",
         "${input:modelChoice}"
       ],
-      "command": "powershell",
+      "command": "powershell.exe",
       "label": "Final work",
       "presentation": {
         "panel": "dedicated",
         "reveal": "always"
       },
       "problemMatcher": [],
-      "type": "shell"
+      "type": "process"
     },
     {
       "label": "PostFX",
-      "type": "shell",
-      "command": "powershell",
+      "type": "process",
+      "command": "powershell.exe",
       "args": [
+        "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",

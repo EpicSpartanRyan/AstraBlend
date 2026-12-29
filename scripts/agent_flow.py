@@ -1,0 +1,121 @@
+"""Planificación local de las tareas 3–5 y lanzamiento de un único agente."""
+import os
+import shutil
+import subprocess
+from contextlib import closing
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STAGES = {
+    "historia": ("Astra", (), "Extraer del guion los beats, personajes y duración."),
+    "storyboard": ("Astra", ("historia",), "Cruzar viñetas y beats. Fijar encuadres, timing y efectos."),
+    "modelos": ("Blockbench", ("storyboard",), "Inventariar assets y crear solo los GLB faltantes."),
+    "iteracion": ("Rust", ("modelos",), "Animar, limpiar y publicar GLB, preview y notas. Esperar aprobación."),
+    "stills": ("Blender", ("iteracion",), "Importar el GLB aprobado. Comparar stills pequeños y corregir."),
+    "final": ("Blender", ("stills",), "Tras aprobar stills, congelar la escena y renderizar en Cycles."),
+    "color": ("Python", ("final",), "Evaluar la hoja antes/después y aplicar el grade al render aprobado."),
+    "audio": ("Python", ("final",), "Generar y sincronizar audio local con la imagen aprobada."),
+    "postfx": ("Python", ("color", "audio"), "Mezclar y verificar vídeo y audio del MP4 exportado."),
+}
+
+
+class StageRegistry:
+    """Nebula resuelve pasos de Astra. Los binarios se usan solo en la ejecución."""
+    def resolve(self, engine):
+        if engine not in {"Astra", "Blockbench", "Rust", "Blender", "Python"}:
+            raise ValueError(f"Herramienta desconocida: {engine}")
+        return engine
+
+
+def resolve_plan(goal, work):
+    try:
+        from planner import Operations
+    except ImportError as exc:
+        raise SystemExit(f"Falta wrong-planner. Ejecuta Initial setup. {exc}") from exc
+
+    # El esquema de nuevos productores MCP solo admite motores 3D nativos.
+    # Registramos el flujo lógico como estado de sesión y pedimos solo el orden.
+    with closing(Operations(work, max_workers=1, max_idle_per_engine=0)) as planner:
+        planner.registry = StageRegistry()
+        definitions, _, _ = planner.product_state
+        for name, (engine, needs, _) in STAGES.items():
+            definitions[name] = {"engine": engine, "script": " ".join("${" + dep + "}" for dep in needs)}
+        result = planner.execute_request("achieve", {"goals": [goal], "plan_only": True})
+        return result["plan"]
+
+
+def agent_options(parser):
+    parser.add_argument("--model", default="6.3 astra", choices=["6.3 astra", "opus 5.5"])
+    parser.add_argument("--dry-run", action="store_true", default=bool(os.getenv("ASTRA_NO_CODEX")))
+    return parser.parse_args()
+
+
+def new_run(base, folders, prefix=""):
+    base.mkdir(parents=True, exist_ok=True)
+    numbers = [int(p.name[len(prefix):]) for p in base.iterdir()
+               if p.name.startswith(prefix) and p.name[len(prefix):].isdigit()]
+    run = base / f"{prefix}{max(numbers, default=0) + 1}"
+    run.mkdir()  # No reutilizar la carpeta si otra corrida se adelantó.
+    for name in ("work", *folders):
+        (run / name).mkdir()
+    return run
+
+
+def write_plan(run, goal, args, brief, previous=None):
+    plan = resolve_plan(goal, run / "work")
+    path = run / "work" / "plan.md"
+    relative = run.relative_to(ROOT).as_posix()
+    lines = [f"# Nebula · {relative}", "", f"Objetivo de esta corrida **{goal}**",
+             f"Perfil **{args.model}**", ""]
+    if args.dry_run:
+        lines.extend(["Ensayo en seco. No acredita entregas ni aprobaciones.", ""])
+    if previous:
+        parent_plan = previous / "work" / "plan.md"
+        source = parent_plan if parent_plan.is_file() else previous
+        lines.extend([f"Antecedente en `{source.relative_to(ROOT).as_posix()}`", ""])
+    active = {
+        "iteracion": {"historia", "storyboard", "modelos", "iteracion"},
+        "final": {"stills", "final"},
+        "postfx": {"color", "audio", "postfx"},
+    }[goal]
+    for step in plan:
+        name = step["goal"]
+        if name in active:
+            lines.append(f"- **{name}** ({step['engine']}) · {STAGES[name][2]}")
+        else:
+            lines.append(f"- **{name}** (antecedente, solo lectura)")
+    lines.extend(["", "## Entradas, entregas y restricciones de esta corrida", "", brief.strip(), ""])
+    path.write_text("\n".join(lines), encoding="utf-8")
+    (run / "brief.md").write_text(
+        f"Lee AGENTS.md y sigue el plan `{relative}/work/plan.md`. "
+        f"Las salidas se escriben dentro de `{relative}/`.\n\n{brief}", encoding="utf-8")
+    print(f"Plan Nebula: {path}", flush=True)
+
+
+def invoke_agent(run, args):
+    if args.dry_run:
+        print("Ensayo en seco. Sin agente.")
+        return
+    claude = args.model == "opus 5.5"
+    cli = "claude" if claude else "codex"
+    exe = shutil.which(cli)
+    if not exe:
+        raise SystemExit(f"No se encontró {cli} en PATH. Revisa el perfil de la tarea.")
+    command = [exe, "-p"] if claude else [exe, "exec", "--sandbox", "workspace-write"]
+    model = os.getenv(f"ASTRA_{cli.upper()}_MODEL")
+    if model:
+        command.extend(["--model", model])
+    if not claude:
+        command.append("-")
+    relative = run.relative_to(ROOT).as_posix()
+    prompt = (f"Lee AGENTS.md, {relative}/work/plan.md y {relative}/brief.md. "
+              "Ejecuta solo los pasos activos de esta corrida en el orden del plan. "
+              "Respeta las aprobaciones. Un solo agente, sin subagentes.")
+    print(f"Perfil {args.model} con {cli} ({model or 'modelo configurado en el CLI'})", flush=True)
+    result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=ROOT)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+
+
+if __name__ == "__main__":
+    print("Nebula:", " -> ".join(s["goal"] for s in resolve_plan("postfx", ROOT)))

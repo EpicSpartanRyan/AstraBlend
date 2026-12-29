@@ -1,28 +1,128 @@
 # AstraBlend
 
-Flujo de animación en dos pisos para Windows + VS Code + un solo agente (Astra).
-Sin Docker, sin devcontainers, sin multiagentes.
+Flujo de animación en dos pisos para Windows x64 y VS Code. Las tareas 1 y 2 son
+scripts deterministas. Las tareas 3 a 5 planifican con Nebula y lanzan un único
+agente. El intercambio entre el piso rápido y Blender se hace en GLB.
+Consulta [AGENTS.md](AGENTS.md) para las reglas de producción y aprobación.
 
-1. **Initial setup** — descarga e instala todo en `tools/`: stack Rust
-   (Sculta, Hullyeah, BoneDry, Jolteon, planner), Blender portable con
-   MCP oficial + BlendPresence (Discord) + MCprep/Mineways, uv y librerías.
-2. **Prepare assets** — pide rutas y copia a `script/`, `storyboard/`,
-   `assets/`, `composition_reference/` (estilo, no copia), `quality_reference/`. Genera
-   `manifest.json`.
-3. **Fast iterate** — crea `iteration/<n>/`, arma el brief para Astra y
-   deja el render de juicio (Jolteon si está; si no, preview del storyboard).
-   Gate: si no se aprueba aquí, no pasa a final.
-4. **Final work** — crea `final_work/<iter>-<n>/` desde la iteración aprobada.
-   Un agente, scripts `bpy` headless + MCP en vivo, shaders nodos + OSL
-   (OptiX), render final Cycles, sonido local opcional.
+## Instalación
 
-## Uso
+Abre la raíz del repositorio en VS Code. Necesitas Git para Windows, PowerShell
+5.1 y acceso a Internet para la instalación inicial. Para compilar los motores
+instala [Rust con Cargo](https://rustup.rs/) y las herramientas de compilación
+de Visual Studio para C++ con Windows SDK. Para Blockbench MCP y las skills de
+color necesitas Node.js 18 o posterior con npm.
 
-Abre esta carpeta en VS Code → Terminal → Run Task → en orden:
-`Initial setup`, `Prepare assets`, `Fast iterate`, `Final work`, `PostFX`.
+Ejecuta **Terminal → Run Task → Initial setup**. También puedes hacerlo desde
+PowerShell en la raíz del proyecto.
 
-5. **PostFX** — color grading completo (skill en `skills/color-grading/`,
-   `scripts/color_grade.py`) y audio con IA local Stable Audio Open
-   (`scripts/generate_audio.py`, extra `audio` de uv).
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\initial_setup.ps1
+```
 
-Lee `AGENTS.md` antes de darle trabajo a Astra: es su contrato.
+El setup instala uv si falta, prepara Python 3.12 en `.venv/`, sincroniza
+`uv.lock` y ejecuta un plan de prueba. Si falla el entorno o el planner,
+la tarea termina con error. Después intenta preparar las herramientas en
+`tools/` y muestra al final los avisos que requieren atención.
+
+- Compila Sculta, Hullyeah, BoneDry y Jolteon en `tools/rust-stack/`.
+  El lanzador de tareas añade los directorios `target/release` al PATH del proceso.
+- Descarga Blender portable e intenta instalar BlendPresence y MCprep.
+  Activa los complementos que necesites en Blender. Para inspección en vivo
+  sigue la [instalación del MCP de Blender](https://www.blender.org/lab/mcp-server/).
+  Si necesitas Mineways, colócalo en `tools/mineways/`.
+- Prepara 7-Zip para RAR, descarga Blockbench portable y los dos archivos de
+  [Blockbench MCP](https://github.com/RenasDemirbas/BlockBenchMCP).
+  Carga `tools/blockbench/blockbench_mcp.js` desde **File → Plugins** y registra
+  el servidor en tu cliente. Para Codex usa el comando que imprime el setup.
+- Intenta instalar las tres skills de referencia de
+  [color grading](skills/color-grading/SKILL.md) con `npx.cmd`.
+
+## Planner de Nebula
+
+[Goal Planner de Nebula](https://github.com/wrong-nebula/planner) se instala como
+dependencia Python `wrong-planner` desde la revisión fijada en `pyproject.toml`.
+Para preparar o verificar únicamente el entorno y el planner usa lo siguiente.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\initial_setup.ps1 -PythonOnly
+.\.venv\Scripts\python.exe scripts/agent_flow.py
+```
+
+Las tareas 3, 4 y 5 llaman a `achieve` con `plan_only=True` antes de preparar
+material de trabajo o abrir el CLI. [El adaptador](scripts/agent_flow.py)
+registra los pasos del proyecto y sus dependencias en la sesión local de Nebula.
+Nebula calcula el orden hasta la meta solicitada. Astra interpreta el guion y
+las imágenes y ejecuta los pasos activos. No hace falta iniciar un servidor MCP
+del planner ni configurar una clave para planificar.
+
+Cada intento crea una carpeta nueva con `brief.md` y `work/plan.md`. El plan
+identifica las entradas, las entregas, las aprobaciones y el plan anterior
+cuando existe. Los pasos de pisos previos quedan como antecedentes de solo
+lectura. Si falla la planificación, el agente no arranca.
+
+| Tarea | Alcance del plan | Archivo |
+| --- | --- | --- |
+| 3 · Fast iterate | Historia → storyboard → modelos → iteración | `iteration/<i>/work/plan.md` |
+| 4 · Final work | Iteración aprobada → stills → final | `final_work/<i>-<f>/work/plan.md` |
+| 5 · PostFX | Final aprobado → color y audio → exportación | `postfx/<i>-<f>-<p>/work/plan.md` |
+
+Para ejecutar con agente, instala y autentica el CLI del perfil que vas a usar.
+El selector conserva `6.3 astra` para Codex y `opus 5.5` para Claude Code.
+Son etiquetas de perfil. Por defecto cada CLI usa su modelo configurado.
+Puedes fijar identificadores válidos mediante `ASTRA_CODEX_MODEL` o
+`ASTRA_CLAUDE_MODEL` en el entorno de VS Code. Si falta el CLI seleccionado
+o devuelve un error, la tarea falla y conserva el plan.
+
+## Producción
+
+Ejecuta las tareas desde **Terminal → Run Task** en este orden.
+
+1. **Initial setup** prepara el entorno como se explica arriba.
+2. **Prepare assets** recibe un guion TXT UTF-8, PDF o DOCX y las rutas de
+   storyboard, assets y referencias de composición y calidad. Usa carpetas
+   vacías para referencias opcionales. Copia a `script/`, `storyboard/`,
+   `assets/`, `composition_reference/` y `quality_reference/`, extrae
+   `script/script.txt` y descomprime mundos ZIP/RAR en `assets/minecraft_world/`.
+   `manifest.json` registra las entradas de esta importación con tamaño y SHA-256.
+3. **Fast iterate** crea la hoja de storyboard y muestras de composición.
+   Si falta Jolteon genera un montaje provisional en `work/storyboard_preview.mp4`.
+   Astra crea los modelos faltantes solo en esta tarea y entrega GLB animado,
+   `preview.mp4` y `notes.md` en `publish/`. Revisa composición y timing
+   en el preview real antes de elegir la iteración para la tarea 4.
+4. **Final work** pide el número aprobado, por ejemplo `1`, y comprueba las
+   tres entregas. Prepara las plantillas de Blender en `work/`. Astra compara
+   stills pequeños con las referencias, espera aprobación, congela la escena
+   y renderiza en Cycles a `render/`.
+5. **PostFX** pide el identificador del final aprobado, por ejemplo `1-1`.
+   Comprueba que haya render. Astra compara color antes/después en `frames/`,
+   genera audio en `audio/` y mezcla por script para entregar el MP4 en `export/`.
+   Para Stable Audio Open 1.0 acepta el acceso al [modelo](https://huggingface.co/stabilityai/stable-audio-open-1.0)
+   y ejecuta una vez `uv sync --locked --extra audio` y `.\.venv\Scripts\hf.exe auth login`.
+   El primer uso descarga los pesos.
+
+## Verificación en seco
+
+La prueba de Windows crea un proyecto temporal, usa los argumentos de
+`.vscode/tasks.json`, ejecuta el setup con `-PythonOnly` y recorre las tareas
+2 a 5 con datos de prueba. Comprueba también que repetir una corrida preserve
+la anterior. Desde la raíz, con el entorno preparado, ejecuta lo siguiente.
+
+```powershell
+Get-Content -Raw .vscode/tasks.json | ConvertFrom-Json | Out-Null
+.\.venv\Scripts\python.exe -m compileall -q scripts templates tests
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Para ensayar sobre tus datos, ejecuta **Prepare assets** y usa estos comandos.
+Sustituye los identificadores de ejemplo por los recién creados.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/fast_iterate.py --dry-run
+.\.venv\Scripts\python.exe scripts/final_work.py --iteration 1 --dry-run
+.\.venv\Scripts\python.exe scripts/postfx.py --final 1-1 --dry-run
+```
+
+`--dry-run` o `ASTRA_NO_CODEX=1` conserva la planificación, las muestras y las
+plantillas. Omite los CLI y las comprobaciones de entregas de producción.
+El ensayo no concede aprobaciones.

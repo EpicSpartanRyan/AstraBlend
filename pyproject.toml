@@ -1,9 +1,10 @@
 [project]
 name = "astrablend"
-version = "0.1.0"
+version = "0.4.0"
 description = "Two-floor animation pipeline: Rust fast iterate + Blender final"
 requires-python = ">=3.11"
 dependencies = [
+    "wrong-planner @ git+https://github.com/wrong-nebula/planner.git@f167f36f7fb47bd607c7d8f870a0a46c51f51986",
     "pillow",
     "pymupdf",
     "python-docx",
@@ -13,17 +14,12 @@ dependencies = [
     "numpy",
     "trimesh",
     "rich",
-    "py7zr",
     "rarfile",
 ]
 
 [project.optional-dependencies]
 gpu = ["cupy-cuda12x"]
-audio = ["diffusers", "transformers", "torch", "soundfile", "accelerate"]
+audio = ["diffusers>=0.30", "transformers", "torch", "soundfile", "accelerate", "sentencepiece", "protobuf"]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["scripts"]
+[tool.uv]
+package = false

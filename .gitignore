@@ -8,5 +8,6 @@ composition_reference/*
 quality_reference/*
 iteration/*
 final_work/*
+postfx/*
 manifest.json
 !*/.gitkeep
