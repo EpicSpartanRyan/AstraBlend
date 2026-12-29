@@ -22,11 +22,14 @@ Eres UN solo agente. No crees subagentes ni equipos.
   composición: qué efectos hay, cómo entran, cuánto duran y cómo se mueven.
   Emular ese lenguaje de efectos, sin copiar planos ni replicar la escena.
 - El preview ES el gate de composición y timing.
-- Si falta un modelo: créalo en Blockbench portable (`tools/blockbench/`)
-  vía su MCP, y expórtalo como **.glb** a `assets/` antes de animar.
+- Si falta un modelo: se crea UNICAMENTE en esta task (fast iterate),
+  en Blockbench portable (`tools/blockbench/`) vía su MCP, exportado
+  como **.glb** a `assets/` antes de animar. En final work no se crean
+  modelos nuevos: si falta algo, se vuelve a fast iterate.
 
 ## Piso final (final work)
 - Base: la iteración aprobada. No re-animes desde cero si la iteración ya aprobó timing.
+- Aquí NO se crean modelos faltantes: eso es solo de fast iterate.
 - Construye con scripts `bpy` headless en `final_work/<iter>-<n>/work/`.
   Usa el MCP de Blender solo para inspección/ajuste en vivo.
 - Shaders: nodos primero; OSL donde aporte (OptiX, sin `trace()`,
