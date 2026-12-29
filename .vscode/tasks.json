@@ -1,1 +1,142 @@
-{"inputs":[{"description":"Ruta del guion (pdf, docx, txt)","id":"scriptPath","type":"promptString"},{"description":"Carpeta de storyboard (jpg, png...)","id":"storyboardPath","type":"promptString"},{"description":"Carpeta de assets .glb + mundo Minecraft (rar, zip, carpeta con .dat)","id":"assetsPath","type":"promptString"},{"description":"Carpeta de videos de referencia de composicion","id":"compositionPath","type":"promptString"},{"description":"Carpeta de videos de referencia de calidad visual","id":"qualityPath","type":"promptString"},{"default":"1","description":"Numero de iteracion aprobada (para final work)","id":"iterationNum","type":"promptString"}],"tasks":[{"args":["-ExecutionPolicy","Bypass","-File","${workspaceFolder}/scripts/initial_setup.ps1"],"command":"powershell","label":"Initial setup","presentation":{"panel":"dedicated","reveal":"always"},"problemMatcher":[],"type":"shell"},{"args":["-ExecutionPolicy","Bypass","-File","${workspaceFolder}/scripts/run_python.ps1","scripts/prepare_assets.py","--script","${input:scriptPath}","--storyboard","${input:storyboardPath}","--assets","${input:assetsPath}","--composition","${input:compositionPath}","--quality","${input:qualityPath}"],"command":"powershell","label":"Prepare assets","presentation":{"panel":"dedicated","reveal":"always"},"problemMatcher":[],"type":"shell"},{"args":["-ExecutionPolicy","Bypass","-File","${workspaceFolder}/scripts/run_python.ps1","scripts/fast_iterate.py"],"command":"powershell","label":"Fast iterate","presentation":{"panel":"dedicated","reveal":"always"},"problemMatcher":[],"type":"shell"},{"args":["-ExecutionPolicy","Bypass","-File","${workspaceFolder}/scripts/run_python.ps1","scripts/final_work.py","--iteration","${input:iterationNum}"],"command":"powershell","label":"Final work","presentation":{"panel":"dedicated","reveal":"always"},"problemMatcher":[],"type":"shell"}],"version":"2.0.0"}
+{
+  "inputs": [
+    {
+      "description": "Ruta del guion (pdf, docx, txt)",
+      "id": "scriptPath",
+      "type": "promptString"
+    },
+    {
+      "description": "Carpeta de storyboard (jpg, png...)",
+      "id": "storyboardPath",
+      "type": "promptString"
+    },
+    {
+      "description": "Carpeta de assets .glb + mundo Minecraft (rar, zip, carpeta con .dat)",
+      "id": "assetsPath",
+      "type": "promptString"
+    },
+    {
+      "description": "Carpeta de videos de referencia de composicion",
+      "id": "compositionPath",
+      "type": "promptString"
+    },
+    {
+      "description": "Carpeta de videos de referencia de calidad visual",
+      "id": "qualityPath",
+      "type": "promptString"
+    },
+    {
+      "default": "1",
+      "description": "Numero de iteracion aprobada (para final work)",
+      "id": "iterationNum",
+      "type": "promptString"
+    },
+    {
+      "id": "finalFolder",
+      "type": "promptString",
+      "description": "Carpeta final_work aprobada (ej. 1-1)",
+      "default": "1-1"
+    }
+  ],
+  "tasks": [
+    {
+      "args": [
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/initial_setup.ps1"
+      ],
+      "command": "powershell",
+      "label": "Initial setup",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      },
+      "problemMatcher": [],
+      "type": "shell"
+    },
+    {
+      "args": [
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run_python.ps1",
+        "scripts/prepare_assets.py",
+        "--script",
+        "${input:scriptPath}",
+        "--storyboard",
+        "${input:storyboardPath}",
+        "--assets",
+        "${input:assetsPath}",
+        "--composition",
+        "${input:compositionPath}",
+        "--quality",
+        "${input:qualityPath}"
+      ],
+      "command": "powershell",
+      "label": "Prepare assets",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      },
+      "problemMatcher": [],
+      "type": "shell"
+    },
+    {
+      "args": [
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run_python.ps1",
+        "scripts/fast_iterate.py"
+      ],
+      "command": "powershell",
+      "label": "Fast iterate",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      },
+      "problemMatcher": [],
+      "type": "shell"
+    },
+    {
+      "args": [
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run_python.ps1",
+        "scripts/final_work.py",
+        "--iteration",
+        "${input:iterationNum}"
+      ],
+      "command": "powershell",
+      "label": "Final work",
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      },
+      "problemMatcher": [],
+      "type": "shell"
+    },
+    {
+      "label": "PostFX",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run_python.ps1",
+        "scripts/postfx.py",
+        "--final",
+        "${input:finalFolder}"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    }
+  ],
+  "version": "2.0.0"
+}

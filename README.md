@@ -19,6 +19,10 @@ Sin Docker, sin devcontainers, sin multiagentes.
 ## Uso
 
 Abre esta carpeta en VS Code → Terminal → Run Task → en orden:
-`Initial setup`, `Prepare assets`, `Fast iterate`, `Final work`.
+`Initial setup`, `Prepare assets`, `Fast iterate`, `Final work`, `PostFX`.
+
+5. **PostFX** — color grading completo (skill en `skills/color-grading/`,
+   `scripts/color_grade.py`) y audio con IA local Stable Audio Open
+   (`scripts/generate_audio.py`, extra `audio` de uv).
 
 Lee `AGENTS.md` antes de darle trabajo a Astra: es su contrato.

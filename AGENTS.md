@@ -36,5 +36,10 @@ Eres UN solo agente. No crees subagentes ni equipos.
   sin ruidos Cell/Simplex/Gabor, rutas de textura constantes).
 - Loop de crítico: stills vs frames de `quality_reference/`, anota las
   3 cosas que más delatan el CGI, corrige, repite.
-- Render final Cycles. Sonido: Stable Audio Open local o samples con
-  licencia acreditada; mezcla por script en `post/`.
+- Render final Cycles. El sonido y el color grading van en la task PostFX.
+
+## PostFX (5ta task)
+- Color grading completo con `skills/color-grading/SKILL.md` y
+  `scripts/color_grade.py`. Antes/despues en contact sheet, luego export.
+- Audio con IA local: Stable Audio Open 1.0 via `scripts/generate_audio.py`
+  (`uv sync --extra audio`). Mezcla por script. Sin modelos nuevos aqui.
