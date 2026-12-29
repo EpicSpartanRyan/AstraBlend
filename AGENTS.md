@@ -18,8 +18,9 @@ Eres UN solo agente. No crees subagentes ni equipos.
   renderiza preview con Jolteon. Salida en `iteration/<n>/publish/`:
   GLB animado + `preview.mp4` + `notes.md` (qué se aprobó y qué no).
 - `composition_reference/` es ESTILO de composición, no la composición
-  exacta: encuadres, ritmo de cámara y lenguaje visual a emular, sin copiar
-  planos ni replicar la escena de referencia.
+  exacta: encuadres, ritmo de cámara y sobre todo los EFECTOS ANIMADOS de esa
+  composición: qué efectos hay, cómo entran, cuánto duran y cómo se mueven.
+  Emular ese lenguaje de efectos, sin copiar planos ni replicar la escena.
 - El preview ES el gate de composición y timing.
 
 ## Piso final (final work)

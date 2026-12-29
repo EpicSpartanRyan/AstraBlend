@@ -96,7 +96,8 @@ Lee AGENTS.md. Un solo agente.
 
 - Guion: {'script/script.txt' if script_txt.exists() else 'script/ (sin extraer)'}
 - Storyboard: storyboard/ + stills/storyboard_contact_sheet.jpg
-- Estilo de composicion (emular lenguaje, NO copiar planos):
+- Estilo de composicion: emular los EFECTOS ANIMADOS (que efectos,
+  como entran, duracion, movimiento), NO copiar planos ni la escena:
   composition_reference/ + stills/composition_frames/
 - Assets: assets/ (GLB + minecraft_world/ si aplica)
 
