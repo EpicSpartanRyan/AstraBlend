@@ -76,7 +76,8 @@ class PipelineTest(unittest.TestCase):
 
     def test_tasks(self):
         config = json.loads((ROOT / ".vscode/tasks.json").read_text(encoding="utf-8"))
-        tasks = config["tasks"]
+        studio, *tasks = config["tasks"]
+        self.assertEqual(studio["args"][-1], "${workspaceFolder}/scripts/studio.ps1")
         self.assertEqual([t["label"] for t in tasks],
                          ["Initial setup", "Prepare assets", "Fast iterate", "Final work", "PostFX"])
         self.assertEqual(tasks[1]["args"][-1], "scripts/prepare_assets_ui.py")

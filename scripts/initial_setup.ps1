@@ -1,4 +1,4 @@
-param([switch]$PythonOnly, [switch]$MinewaysOnly)
+param([switch]$PythonOnly, [switch]$MinewaysOnly, [switch]$WithAudio)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 if ($PythonOnly -and $MinewaysOnly) { throw "Usa -PythonOnly o -MinewaysOnly por separado." }
@@ -84,7 +84,8 @@ if (-not (Get-Command uv.exe -ErrorAction SilentlyContinue)) {
     if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar uv" }
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 }
-uv.exe sync --locked --inexact
+if ($WithAudio) { uv.exe sync --locked --inexact --extra audio }
+else { uv.exe sync --locked --inexact }
 if ($LASTEXITCODE -ne 0) { throw "Fallo uv sync. Revisa Git, la red y uv.lock." }
 & ".\.venv\Scripts\python.exe" "scripts\agent_flow.py"
 if ($LASTEXITCODE -ne 0) { throw "Fallo el plan de prueba de Nebula." }

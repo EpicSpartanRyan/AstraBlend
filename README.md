@@ -5,6 +5,43 @@ scripts deterministas. Las tareas 3 a 5 planifican con Nebula y lanzan un único
 agente. El intercambio entre el piso rápido y Blender se hace en GLB.
 Consulta [AGENTS.md](AGENTS.md) para las reglas de producción y aprobación.
 
+## Estudio de NiceGUI
+
+En VS Code abre **Terminal → Run Task → AstraBlend · Estudio**. También puedes
+ejecutar `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\studio.ps1`.
+El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo local.
+
+1. **Instalar todo** ejecuta el instalador del proyecto con el extra de audio.
+   Revisa los avisos del registro. Los requisitos de sistema indicados abajo,
+   el inicio de sesión del CLI y el acceso de Hugging Face a Stable Audio Open
+   se gestionan por separado.
+2. **Preparar recursos** abre el selector integrado. Si ya importaste los recursos
+   puedes usar directamente el material de `manifest.json`.
+3. **Fast iterate**, **Final work** o **PostFX** abren un chat de indicaciones.
+   Envía varias notas o pulsa **Empezar** sin escribir. El agente recibe las
+   indicaciones juntas al iniciar la etapa.
+4. Para Final work, selecciona y aprueba una iteración. Para PostFX aprueba un
+   Final work. Si está cifrado, introduce su clave. Final work se detiene para
+   mostrar los stills. Solo **Aprobar y renderizar** continúa ese mismo intento.
+5. Al terminar, revisa el MP4 con los controles del reproductor y escribe dos veces
+   la contraseña. **Cifrar y guardar** crea `entrega.zip` en la carpeta numerada de la
+   etapa y verifica su contenido antes de retirar los temporales. Guarda la clave
+   en un gestor de contraseñas. Si la pierdes, podrías perder el trabajo para siempre.
+   Usa **Entregas** para reproducirlo después o 7-Zip para extraerlo.
+
+El estudio usa una copia de trabajo por intento en `%LOCALAPPDATA%\AstraBlend\sesiones`.
+Copia los recursos preparados y únicamente la publicación o el render aprobado.
+Los modelos nuevos de Fast iterate se conservan dentro de su ZIP. El ZIP protege
+el contenido con AES-256. Los nombres de los archivos son visibles. El aislamiento
+reduce la reutilización accidental, pero no restringe los permisos de lectura
+del usuario de Windows. Las cinco tareas independientes y sus resultados anteriores
+se conservan sin cambios en su flujo de trabajo.
+
+Hasta que se guarda el ZIP, la copia de trabajo permanece sin cifrar. Si cierras la
+ventana antes, vuelve a **Revisar** en el estudio. Archiva los intentos incompletos
+antes de iniciar otro. No se ofrecen como base aprobable. El reproductor puede
+usar una copia temporal del MP4 que se retira al cambiar de pantalla o cerrar.
+
 ## Instalación
 
 Abre la raíz del repositorio en VS Code. Necesitas Git para Windows, PowerShell

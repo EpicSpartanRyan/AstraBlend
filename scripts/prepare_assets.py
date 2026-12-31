@@ -69,11 +69,12 @@ def copy_into(source, dst):
         yield target
 
 
-def extract_world(archive):
-    out = ROOT / "assets" / "minecraft_world"
+def extract_world(archive, root=None):
+    root = root or ROOT
+    out = root / "assets" / "minecraft_world"
     if archive.suffix.lower() == ".rar":
         import rarfile
-        seven = ROOT / "tools" / "7zip" / "7z.exe"
+        seven = root / "tools" / "7zip" / "7z.exe"
         if seven.is_file():
             rarfile.SEVENZIP_TOOL = str(seven)
         opener = rarfile.RarFile

@@ -16,6 +16,7 @@ dependencies = [
     "rich",
     "rarfile",
     "nicegui[native]>=3,<4",
+    "pyzipper>=0.3.6,<1",
 ]
 
 [project.optional-dependencies]

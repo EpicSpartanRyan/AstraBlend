@@ -55,6 +55,10 @@ def new_run(base, folders, prefix=""):
     numbers = [int(p.name[len(prefix):]) for p in base.iterdir()
                if p.name.startswith(prefix) and p.name[len(prefix):].isdigit()]
     run = base / f"{prefix}{max(numbers, default=0) + 1}"
+    if number := os.getenv("ASTRA_STUDIO"):
+        if not number.startswith(prefix) or not number[len(prefix):].isdigit():
+            raise ValueError("Identificador de estudio inválido")
+        run = base / number
     run.mkdir()  # No reutilizar la carpeta si otra corrida se adelantó.
     for name in ("work", *folders):
         (run / name).mkdir()
@@ -62,6 +66,20 @@ def new_run(base, folders, prefix=""):
 
 
 def write_plan(run, goal, args, brief, previous=None):
+    if os.getenv("ASTRA_STUDIO"):
+        details = (ROOT / "instrucciones.txt").read_text(encoding="utf-8")
+        if details:
+            brief += "\n## Detalles del usuario\n" + details + "\n"
+        brief += ("\nUsa solo las entradas de esta copia. No busques ni recicles otros intentos. "
+                  "Mantén los antecedentes en solo lectura. Guarda todo el trabajo en la carpeta "
+                  "de esta corrida, salvo modelos nuevos de Fast iterate en assets/.\n")
+        brief += {
+            "iteracion": "Publica preview.mp4 en H.264.\n",
+            "final": ("En esta primera fase guarda los stills de juicio en la raíz de stills/ "
+                      "como PNG o JPG. DETENTE y termina el proceso para que el usuario los "
+                      "revise en la GUI. No renderices hasta recibir la aprobación explícita.\n"),
+            "postfx": "Entrega export/final.mp4 en H.264 con audio AAC.\n",
+        }[goal]
     plan = resolve_plan(goal, run / "work")
     path = run / "work" / "plan.md"
     relative = run.relative_to(ROOT).as_posix()
@@ -126,6 +144,8 @@ def invoke_agent(run, args):
     if model:
         command.extend(["--model", model])
     if not claude:
+        if os.getenv("ASTRA_STUDIO"):
+            command.append("--skip-git-repo-check")
         command.append("-")
     relative = run.relative_to(ROOT).as_posix()
     prompt = (f"Lee AGENTS.md, {relative}/work/plan.md y {relative}/brief.md. "

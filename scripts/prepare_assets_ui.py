@@ -77,7 +77,7 @@ def button(text, handler, css, icon=None):
     return ui.button(text, icon=icon, on_click=handler, color=None).props("flat no-caps").classes(css)
 
 
-def page():
+def page(on_back=None):
     ui.add_css((DESIGN / "prepare.css").read_text(encoding="utf-8"))
     theme = ui.dark_mode(value=True)
     sources: dict[str, Source] = {}
@@ -101,6 +101,8 @@ def page():
                 ui.html((DESIGN / "mark.svg").read_text(encoding="utf-8"), sanitize=False)
                 ui.label("AstraBlend")
             with box("steps"):
+                if on_back:
+                    button("Estudio", lambda: on_back() if not busy else None, "secondary", "arrow_back")
                 ui.label("Paso 2 de 5")
                 with box("segments"):
                     for i in range(5):
@@ -118,10 +120,10 @@ def page():
         ui.icon("check_circle").classes("success-icon")
         ui.label("Recursos preparados").classes("section-name")
         result = ui.label().classes("subtext")
-        ui.label("Ya puedes ejecutar Fast iterate desde VS Code.")
+        ui.label("Ya puedes elegir una etapa en el estudio." if on_back else "Ya puedes ejecutar Fast iterate desde VS Code.")
         with box("dialog-actions"):
             button("Volver", finished.close, "secondary")
-            button("Cerrar", app.shutdown, "primary")
+            button("Elegir etapa" if on_back else "Cerrar", on_back or app.shutdown, "primary")
 
     async def show_frame(position):
         nonlocal index, preview

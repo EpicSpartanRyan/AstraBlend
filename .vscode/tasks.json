@@ -25,6 +25,17 @@
   ],
   "tasks": [
     {
+      "label": "AstraBlend · Estudio",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+        "${workspaceFolder}/scripts/studio.ps1"
+      ],
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "reveal": "silent" }
+    },
+    {
       "args": [
         "-NoProfile",
         "-ExecutionPolicy",
