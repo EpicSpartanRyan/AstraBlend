@@ -2,7 +2,7 @@
 import argparse
 import shutil
 
-from agent_flow import ROOT, agent_options, invoke_agent, new_run, write_plan
+from agent_flow import ROOT, agent_options, invoke_agent, new_run, progress, write_plan
 from references import VID, extract_frames, prepared_files
 
 
@@ -13,6 +13,7 @@ def main():
     it = ROOT / "iteration" / str(args.iteration)
     if args.iteration < 1 or not it.is_dir():
         parser.error(f"No existe {it}. Ejecuta Fast iterate primero.")
+    progress(f"Revisando el GLB, el vídeo y las notas de la iteración {it.name}")
     publish = it / "publish"
     if not args.dry_run:
         required = [publish / "preview.mp4", publish / "notes.md"]
@@ -33,8 +34,11 @@ def main():
   a render/. Reserva color y sonido para PostFX.
 """
     write_plan(run, "final", args, brief, previous=it)
+    progress("Preparando las plantillas de escena y shaders de Blender")
     for name in ("build_scene.py", "voxel_rim.osl"):
         shutil.copy2(ROOT / "templates" / name, run / "work" / name)
+    if videos:
+        progress("Extrayendo fotogramas de referencia para comparar la iluminación")
     extract_frames(videos, run / "stills/quality_frames")
     invoke_agent(run, args)
 

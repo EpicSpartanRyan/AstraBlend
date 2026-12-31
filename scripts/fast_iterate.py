@@ -2,7 +2,7 @@
 import argparse
 import shutil
 
-from agent_flow import ROOT, agent_options, invoke_agent, new_run, write_plan
+from agent_flow import ROOT, agent_options, invoke_agent, new_run, progress, write_plan
 from references import IMG, VID, extract_frames, prepared_files
 
 
@@ -36,6 +36,7 @@ def storyboard_preview(images, out):
 
 def main():
     args = agent_options(argparse.ArgumentParser())
+    progress("Revisando el guion y las viñetas del storyboard")
     storyboard = prepared_files("storyboard", "storyboard", IMG)
     videos = prepared_files("composition", "composition_reference", VID)
     if not args.dry_run and (not storyboard or not (ROOT / "script/script.txt").is_file()):
@@ -55,9 +56,13 @@ def main():
 """
     write_plan(run, "iteracion", args, brief)
     if storyboard:
+        progress(f"Preparando la hoja de contacto con {len(storyboard)} viñetas")
         contact_sheet(storyboard, run / "stills/storyboard_contact_sheet.jpg")
         if not shutil.which("jolteon"):
+            progress("Montando el vídeo provisional del storyboard")
             storyboard_preview(storyboard, run / "work/storyboard_preview.mp4")
+    if videos:
+        progress("Extrayendo fotogramas de las referencias de composición")
     extract_frames(videos, run / "stills/composition_frames")
     invoke_agent(run, args)
 

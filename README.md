@@ -18,8 +18,11 @@ El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo 
 2. **Preparar recursos** abre el selector integrado. Si ya importaste los recursos
    puedes usar directamente el material de `manifest.json`.
 3. **Fast iterate**, **Final work** o **PostFX** abren un chat de indicaciones.
-   Envía varias notas o pulsa **Empezar** sin escribir. El agente recibe las
-   indicaciones juntas al iniciar la etapa.
+   **Enter** añade una nota y **Mayús + Enter** inserta un salto de línea.
+   Solo **Empezar** inicia el trabajo, con las notas y el borrador actual o sin
+   indicaciones. El chat muestra acciones breves según las reporta el agente y
+   los pasos que ejecuta el estudio. Al terminar, despliega **Actividad del agente**
+   para ver el historial de la sesión.
 4. Para Final work, selecciona y aprueba una iteración. Para PostFX aprueba un
    Final work. Si está cifrado, introduce su clave. Final work se detiene para
    mostrar los stills. Solo **Aprobar y renderizar** continúa ese mismo intento.
@@ -27,7 +30,13 @@ El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo 
    la contraseña. **Cifrar y guardar** crea `entrega.zip` en la carpeta numerada de la
    etapa y verifica su contenido antes de retirar los temporales. Guarda la clave
    en un gestor de contraseñas. Si la pierdes, podrías perder el trabajo para siempre.
-   Usa **Entregas** para reproducirlo después o 7-Zip para extraerlo.
+   La barra muestra el avance por bytes. La primera mitad corresponde a la
+   compresión y al cifrado, y la segunda a la comparación con los originales.
+6. En **Entregas → Extraer ZIP** escribe la contraseña que elegiste al guardar.
+   **Verificar sin extraer** comprueba todo el contenido sin guardar una copia.
+   **Extraer archivos** escribe una carpeta nueva sin cifrar en Descargas o en
+   la ubicación que elijas. Si el nombre ya existe, se añade un número. El ZIP
+   original se conserva. También puedes usar 7-Zip para abrir estos ZIP AES-256.
 
 El estudio usa una copia de trabajo por intento en `%LOCALAPPDATA%\AstraBlend\sesiones`.
 Copia los recursos preparados y únicamente la publicación o el render aprobado.

@@ -2,7 +2,7 @@
 import argparse
 import re
 
-from agent_flow import ROOT, agent_options, invoke_agent, new_run, write_plan
+from agent_flow import ROOT, agent_options, invoke_agent, new_run, progress, write_plan
 
 
 def main():
@@ -11,6 +11,7 @@ def main():
     args = agent_options(parser)
     if not re.fullmatch(r"[1-9][0-9]*-[1-9][0-9]*", args.final):
         parser.error("--final debe tener la forma 1-1")
+    progress(f"Revisando el render aprobado de Final work {args.final}")
     fw = ROOT / "final_work" / args.final
     if not fw.is_dir():
         parser.error(f"No existe {fw}")

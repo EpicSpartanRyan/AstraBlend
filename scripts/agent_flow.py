@@ -65,6 +65,12 @@ def new_run(base, folders, prefix=""):
     return run
 
 
+def progress(message):
+    if os.getenv("ASTRA_STUDIO"):
+        from activity import announce
+        announce(message)
+
+
 def write_plan(run, goal, args, brief, previous=None):
     if os.getenv("ASTRA_STUDIO"):
         details = (ROOT / "instrucciones.txt").read_text(encoding="utf-8")
@@ -80,6 +86,7 @@ def write_plan(run, goal, args, brief, previous=None):
                       "revise en la GUI. No renderices hasta recibir la aprobación explícita.\n"),
             "postfx": "Entrega export/final.mp4 en H.264 con audio AAC.\n",
         }[goal]
+    progress("Organizando los pasos de la etapa con Nebula")
     plan = resolve_plan(goal, run / "work")
     path = run / "work" / "plan.md"
     relative = run.relative_to(ROOT).as_posix()
@@ -107,6 +114,7 @@ def write_plan(run, goal, args, brief, previous=None):
     (run / "brief.md").write_text(
         f"Lee AGENTS.md y sigue el plan `{relative}/work/plan.md`. "
         f"Las salidas se escriben dentro de `{relative}/`.\n\n{brief}", encoding="utf-8")
+    progress("Plan de Nebula preparado")
     print(f"Plan Nebula: {path}", flush=True)
 
 
@@ -143,14 +151,20 @@ def invoke_agent(run, args):
         model = os.getenv("ASTRA_CODEX_MODEL")
     if model:
         command.extend(["--model", model])
+    studio = bool(os.getenv("ASTRA_STUDIO"))
+    if studio:
+        command.extend(["--output-format", "stream-json", "--verbose"] if claude
+                       else ["--skip-git-repo-check", "--json"])
     if not claude:
-        if os.getenv("ASTRA_STUDIO"):
-            command.append("--skip-git-repo-check")
         command.append("-")
     relative = run.relative_to(ROOT).as_posix()
     prompt = (f"Lee AGENTS.md, {relative}/work/plan.md y {relative}/brief.md. "
               "Ejecuta solo los pasos activos de esta corrida en el orden del plan. "
               "Respeta las aprobaciones. Un solo agente, sin subagentes.")
+    if studio:
+        from activity import INSTRUCTIONS
+        prompt += INSTRUCTIONS
+        progress(f"Iniciando el agente con el perfil {args.model}")
     launcher = f"{exe} · CODEX_HOME={env['CODEX_HOME']}" if env else exe
     print(f"Perfil {args.model} con {launcher} ({model or 'modelo configurado en el CLI'})", flush=True)
     result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=ROOT, env=env)

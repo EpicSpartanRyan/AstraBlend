@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -120,6 +121,58 @@ class StudioTest(unittest.TestCase):
         retry.seal("clave")
         self.assertTrue(studio.ready("iteration", retry.folder))
         self.assertFalse(retry.workspace.exists())
+
+    def test_progress_and_7zip_interoperability(self):
+        job = self.iteration()
+        payload = os.urandom(3 * 1024 * 1024 + 15)
+        (job.run / "escena.blend").write_bytes(payload)
+        (job.run / "vacío.txt").touch()
+        events = []
+        path = job.seal("prueba", events.append)
+        fractions = [e.fraction for e in events]
+        self.assertEqual(fractions, sorted(fractions))
+        self.assertEqual((fractions[0], fractions[-1]), (0, 1))
+        self.assertTrue(any(0 < f < 0.5 for f in fractions))
+        self.assertTrue(any(0.5 < f < 1 for f in fractions))
+        verified = studio.unpack(path, "prueba", None)
+        self.assertEqual(verified, events[-1].count)
+        events.clear()
+        copy = studio.extract_delivery(job.folder, "prueba", self.root, events.append)
+        self.assertEqual((copy / "iteration/2/escena.blend").read_bytes(), payload)
+        self.assertEqual(events[-1].fraction, 1)
+        seven = ROOT / "tools/7zip/7z.exe"
+        if seven.exists():
+            result = subprocess.run([seven, "t", path], input=b"prueba\n", capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_previous_format_wrong_password_and_no_overwrite(self):
+        folder = self.root / "iteration/1"
+        archive = folder / studio.ZIP
+        with pyzipper.AESZipFile(archive, "x", compression=pyzipper.ZIP_DEFLATED,
+                                 encryption=pyzipper.WZ_AES) as z:
+            z.setpassword("contraseña de prueba".encode())
+            z.setencryption(pyzipper.WZ_AES, nbits=256)
+            z.write(folder / "work/secret.txt", "iteration/1/work/secret.txt")
+        original = archive.read_bytes()
+        with self.assertRaises(RuntimeError):
+            studio.extract_delivery(folder, "incorrecta", self.root)
+        self.assertFalse(list(self.root.glob(".astra-*")))
+        self.assertFalse(list(self.root.glob("AstraBlend-*")))
+        first = studio.extract_delivery(folder, "contraseña de prueba", self.root)
+        path = first / "iteration/1/work/secret.txt"
+        path.write_text("local")
+        second = studio.extract_delivery(folder, "contraseña de prueba", self.root)
+        self.assertNotEqual(second, first)
+        self.assertEqual(path.read_text(), "local")
+        self.assertEqual((second / "iteration/1/work/secret.txt").read_text(), "anterior")
+        self.assertEqual(archive.read_bytes(), original)
+        broken = bytearray(original)
+        broken[broken.index(b"PK\x01\x02") - 1] ^= 1
+        archive.write_bytes(broken)
+        with self.assertRaises(pyzipper.BadZipFile):
+            studio.extract_delivery(folder, "contraseña de prueba", self.root)
+        self.assertFalse(list(self.root.glob(".astra-*")))
+        self.assertEqual(archive.read_bytes(), broken)
 
     def test_unsafe_paths(self):
         for name in ("../a", "//share", "C:/a", r"foo\..\a", "a:b", "x/../file", "NUL"):

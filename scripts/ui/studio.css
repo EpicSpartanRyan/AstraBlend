@@ -13,8 +13,16 @@
 .bubble { padding: 12px 16px; font-size: 15px; line-height: 1.5; border-radius: 14px 14px 14px 3px;
   background: var(--inset); max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; align-self: start; }
 .mine { background: var(--tint); align-self: end; border-radius: 14px 14px 3px; }
-.compose { display: flex; align-items: center; gap: 12px; }
-.compose .q-btn { min-width: 44px; padding: 0; }
+.conversation > * { flex: none; }
+.conversation.active-chat { height: min(46vh, 390px); }
+.activity-feed { display: flex; flex-direction: column; gap: 4px; }
+.activity-line { position: relative; padding: 5px 8px 5px 21px; font-size: 14px; overflow-wrap: anywhere; }
+.activity-line::before { content: ""; position: absolute; left: 5px; top: 13px; border-radius: 50%;
+  width: 6px; height: 6px; background: var(--accent); }
+.live-status { color: var(--accent); font-size: 14px; font-weight: 550; gap: 9px; }
+.activity-summary { margin: 16px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.activity-summary .q-expansion-item__content { padding: 0 16px 12px; max-height: 230px; overflow: auto; }
+.render-activity { margin: 14px 0; }
 .wide, .settings > * { width: 100%; }
 .player { background: #05070c; width: 100%; max-height: 53vh; min-height: 240px; border-radius: 10px; }
 .warning { padding: 12px; background: var(--alert-bg); color: var(--alert); font-size: 14px; border-radius: 9px; }
@@ -22,6 +30,13 @@
 .console { width: 100%; height: 38vh; overflow: auto; background: var(--page); border-radius: 9px;
   font: 13px/1.5 Consolas, monospace; padding: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .problem { color: var(--alert); }
+.zip-meter { width: 100%; padding: 8px 0; }
+.zip-stats { display: flex; justify-content: space-between; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+.zip-stats > :last-child { font-weight: 700; color: var(--accent); }
+.zip-meter .subtext { margin-top: 10px; }
+.zip-form { max-width: 680px; }
+.zip-form > .q-btn { align-self: flex-start; }
+.zip-form [role=status] { color: var(--accent); }
 .pending { margin-bottom: 14px; }
 .diagnostic { white-space: pre-wrap; max-height: 180px; overflow: auto; }
 .stills { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); margin-bottom: 22px; }

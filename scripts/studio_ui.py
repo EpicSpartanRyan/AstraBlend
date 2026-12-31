@@ -1,4 +1,5 @@
 """Estudio local de AstraBlend. Ejecutar con studio.ps1."""
+import asyncio
 from collections import deque
 from functools import partial
 import json
@@ -11,8 +12,10 @@ from nicegui import app, run, ui
 import pyzipper
 
 import prepare_assets_ui as assets
+from activity import parse_line
 from prepare_assets_ui import DESIGN, box, button
-from studio import Attempt, OUTPUT, PARENT, PENDING, ROOT, STAGES, ZIP, folders, install, movie, ready
+from studio import (Attempt, OUTPUT, PARENT, PENDING, ROOT, STAGES, ZIP, ZipProgress,
+                    extract_delivery, folders, install, movie, ready, unpack)
 
 INFO = {
     "iteration": ("animation", "Anima desde el guion, el storyboard y los modelos."),
@@ -37,6 +40,14 @@ def read_video(folder, password, dest):
     return dest
 
 
+def friendly_error(exc):
+    if isinstance(exc, RuntimeError) and "password" in str(exc).lower():
+        return "No se pudo abrir el ZIP con esa contraseña. Comprueba la clave y vuelve a intentarlo."
+    if isinstance(exc, (pyzipper.BadZipFile, EOFError)):
+        return "No se pudo verificar el ZIP. Conserva el original y comprueba que la descarga esté completa."
+    return str(exc) or "No se pudo completar la operación."
+
+
 def page():
     ui.add_css((DESIGN / "prepare.css").read_text(encoding="utf-8"))
     ui.add_css((DESIGN / "studio.css").read_text(encoding="utf-8"))
@@ -46,36 +57,64 @@ def page():
     app.on_shutdown(player.cleanup)
     playback = Path(player.name) / "video.mp4"
     busy = False
+    updates = []
 
     def error(exc):
-        ui.notify(str(exc) or "No se pudo completar la operación.", type="negative", timeout=9000)
+        ui.notify(friendly_error(exc), type="negative", timeout=9000)
 
     with ui.dialog().props("persistent") as progress, ui.card().classes("modal running"):
         with box("busy-title"):
             ui.spinner(size="24px", color=None)
             status = ui.label()
+        with box("zip-meter") as meter:
+            with box("zip-stats"):
+                file_counter = ui.label()
+                percent = ui.label()
+            bar = ui.linear_progress(value=0, show_value=False, color=None).props("rounded instant-feedback size=10px")
+            volume = ui.label().classes("subtext")
         console = ui.log(max_lines=140).classes("console")
         close_log = button("Volver", progress.close, "secondary")
 
-    async def perform(action, label, success, *, keep_log=False):
+    async def perform(action, label, success, *, keep_log=False, metered=False):
         nonlocal busy
         if busy:
             return
         busy = True
         console.clear()
+        console.set_visibility(not metered)
+        meter.set_visibility(metered)
+        bar.set_value(0)
+        percent.set_text("0 %")
+        file_counter.set_text("Preparando archivos…")
+        volume.set_text("Mantén abierta la ventana hasta que termine.")
         close_log.set_visibility(False)
         progress.open()
         status.set_text(label)
         rows = deque(maxlen=200)
 
         def flush():
+            latest = None
             while rows:
-                console.push(rows.popleft()[:1500])
+                row = rows.popleft()
+                if isinstance(row, ZipProgress):
+                    latest = row
+                else:
+                    console.push(row[:1500])
+            if latest:
+                status.set_text(latest.phase)
+                file_counter.set_text(f"Archivo {latest.index:,} de {latest.count:,}")
+                percent.set_text(f"{min(99, int(latest.fraction * 100))} %")
+                bar.set_value(min(0.999, latest.fraction))
+                volume.set_text(f"{assets.format_size(latest.processed)} de {assets.format_size(latest.total)} en esta fase")
 
         timer = ui.timer(0.2, flush)
         try:
             result = await run.io_bound(action, rows.append)
             flush()
+            if metered:
+                bar.set_value(1)
+                percent.set_text("100 %")
+                await asyncio.sleep(0.3)
             if keep_log:
                 status.set_text("Instalación terminada · Revisa los avisos")
             else:
@@ -84,7 +123,8 @@ def page():
         except Exception as exc:
             flush()
             status.set_text("Se requiere atención")
-            console.push(str(exc), classes="problem")
+            console.set_visibility(True)
+            console.push(friendly_error(exc), classes="problem")
         finally:
             timer.cancel()
             close_log.set_visibility(True)
@@ -103,8 +143,8 @@ def page():
                     ui.label("AstraBlend")
                 with box("steps"):
                     if view != home:
-                        button("Estudio", lambda: go(home), "secondary", "arrow_back")
-                    button("Entregas", lambda: go(history), "secondary", "inventory_2")
+                        button("Estudio", lambda: go(home) if not busy else None, "secondary", "arrow_back")
+                    button("Entregas", lambda: go(history) if not busy else None, "secondary", "inventory_2")
             with box("wrap workspace"):
                 view(*args)
             ui.run_javascript("window.scrollTo(0,0)")
@@ -114,14 +154,17 @@ def page():
             ui.label(name).classes("title")
             ui.label(hint).classes("subtitle")
 
-    def item(icon, name, hint, action, handler):
+    def item(icon, name, hint, action, handler, extract=None):
         with box("resource selected"):
             with box("tile"):
                 ui.icon(icon)
             with box("field-text"):
                 ui.label(name).classes("field-title")
                 ui.label(hint).classes("subtext")
-            return button(action, handler, "secondary pick")
+            if extract:
+                button("Extraer ZIP", extract, "secondary", "folder_zip")
+            if action:
+                return button(action, handler, "secondary pick")
 
     def home():
         title("Estudio de animación", "Prepara tu proyecto o continúa desde una entrega aprobada.")
@@ -162,7 +205,65 @@ def page():
         return ui.input(label, password=True, password_toggle_button=True).props(
             "outlined dense autocomplete=new-password").classes("wide")
 
+    def scroll_chat():
+        ui.run_javascript("""requestAnimationFrame(() => {
+            const el = document.querySelector('.conversation')
+            if (el) el.scrollTop = el.scrollHeight
+        })""")
+
+    async def run_stage(action, conversation, controls):
+        """El hilo de trabajo solo encola texto. NiceGUI lo muestra desde su bucle."""
+        nonlocal busy
+        if busy:
+            return
+        busy = True
+        for control in controls:
+            control.disable()
+        conversation.classes(add="active-chat")
+        with conversation:
+            feed = box("activity-feed").props('role=log aria-live=polite')
+            with box("busy-title live-status") as indicator:
+                ui.spinner(size="18px", color=None)
+                ui.label("En ejecución")
+        queue = deque()
+        scroll_chat()
+
+        def flush():
+            if not queue:
+                return
+            with feed:
+                while queue:
+                    line = queue.popleft()
+                    if updates and updates[-1] == line:
+                        continue
+                    updates.append(line)
+                    ui.label(line).classes("activity-line")
+            scroll_chat()
+
+        timer = ui.timer(0.15, flush)
+        try:
+            result = await run.io_bound(action, queue.append)
+        except Exception as exc:
+            error(exc)
+            return
+        finally:
+            timer.cancel()
+            flush()
+            indicator.delete()
+            conversation.classes(remove="active-chat")
+            for control in controls:
+                control.enable()
+            busy = False
+        completed(result)
+
+    def summary():
+        if updates:
+            with ui.expansion("Actividad del agente", icon="timeline").classes("activity-summary"):
+                for line in updates:
+                    ui.label(line).classes("activity-line")
+
     def chat(stage):
+        updates.clear()
         if any((p / PENDING).exists() for name in STAGES for p in folders(name)):
             ui.notify("Antes de iniciar otro intento, revisa y cifra el trabajo pendiente.", type="warning")
             home()
@@ -172,20 +273,26 @@ def page():
         messages = []
         with box("studio-layout"):
             with box("panel surface"):
-                ui.label("Indicaciones").classes("section-name")
+                heading = ui.label("Indicaciones").classes("section-name")
                 with box("conversation") as conversation:
                     ui.label("¿Qué detalles quieres cuidar en este intento? Puedes enviar varias notas o empezar sin escribir.").classes("bubble")
-                def send():
-                    if text := prompt.value.strip():
+                def add_note(value):
+                    if not busy and (text := value.strip()):
                         messages.append(text)
                         with conversation:
                             ui.label(text).classes("bubble mine")
-                        prompt.set_value("")
-                        ui.run_javascript("const el=document.querySelector('.conversation');el.scrollTop=el.scrollHeight")
-                with box("compose"):
-                    prompt = ui.textarea(placeholder="Escribe un detalle opcional…").props("outlined rows=2").classes("wide")
-                    button("", send, "primary", "send").props('aria-label="Añadir mensaje"')
-                ui.label("Las notas y el texto sin enviar se incluirán en el plan al empezar.").classes("subtext")
+                        scroll_chat()
+
+                prompt = ui.textarea(placeholder="Escribe un detalle opcional…").props("outlined rows=2").classes("wide")
+                prompt.on("keydown", lambda e: add_note(e.args), js_handler="""e => {
+                    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+                    e.preventDefault()
+                    if (e.repeat || !e.target.value.trim()) return
+                    emit(e.target.value)
+                    e.target.value = ''
+                    e.target.dispatchEvent(new Event('input', {bubbles: true}))
+                }""")
+                hint = ui.label("Enter añade una nota · Mayús + Enter inserta un salto de línea").classes("subtext")
             with box("panel surface settings"):
                 ui.label("Nuevo intento").classes("section-name")
                 profile = ui.select(["6.3 astra", "opus 5.5"], value="6.3 astra", label="Perfil").props("outlined dense")
@@ -211,24 +318,43 @@ def page():
                     if previous and (not base.value or not approval.value):
                         error("Selecciona y aprueba una entrega.")
                         return
-                    details = "\n\n".join([*messages, prompt.value.strip()]).strip()
+                    if busy:
+                        return
+                    add_note(prompt.value)
+                    prompt.set_value("")
+                    details = "\n\n".join(messages)
+                    model = profile.value
+                    parent = base.value if previous else ""
                     password = unlock.value if previous else ""
                     if previous:
                         unlock.set_value("")
                     def launch(log):
-                        log("Preparando una copia limpia de los recursos…")
-                        job = Attempt.create(stage, profile.value, details, base.value if previous else "", password)
+                        log(f"Abriendo la entrega aprobada {parent}" if parent else "Preparando una copia limpia de los recursos")
+                        job = Attempt.create(stage, model, details, parent, password)
                         return process(job, log)
-                    await perform(launch, "Ejecutando " + STAGES[stage], completed)
-                button("Empezar", start, "primary", "play_arrow")
-                ui.label("Sin indicaciones se utilizará el plan de Nebula.").classes("subtext")
+                    controls = [prompt, profile, start_button]
+                    if previous:
+                        controls.extend([base, unlock, approval])
+                    heading.set_text("Actividad del agente")
+                    for element in (prompt, hint, info):
+                        element.set_visibility(False)
+                    await run_stage(launch, conversation, controls)
+                    if not heading.is_deleted:
+                        heading.set_text("Indicaciones")
+                        for element in (prompt, hint, info):
+                            element.set_visibility(True)
+                start_button = button("Empezar", start, "primary", "play_arrow")
+                info = ui.label("Sin indicaciones se utilizará el plan de Nebula.").classes("subtext")
 
     def process(job, log, approved=False):
         tail = deque(maxlen=8)
 
         def report(line):
-            tail.append(line[-400:])
-            log(line)
+            lines, detail = parse_line(line)
+            for note in lines:
+                log(note)
+            if detail:
+                tail.append(detail)
 
         try:
             job.start(report, approved)
@@ -241,6 +367,7 @@ def page():
         go(review if job.phase == "stills" else delivery, job, message)
 
     async def recover(folder):
+        updates.clear()
         try:
             job = Attempt.recover(folder)
             if job.worker_active():
@@ -264,7 +391,8 @@ def page():
             async def retry():
                 key = password.value
                 password.set_value("")
-                await perform(lambda _: job.seal(key), "Verificando el ZIP…", lambda _: go(home))
+                await perform(lambda report: job.seal(key, report), "Verificando el ZIP…",
+                              lambda _: go(home), metered=True)
             button("Verificar y terminar", retry, "primary", "lock")
 
     def review(job, _):
@@ -274,11 +402,21 @@ def page():
                 with box("panel"):
                     ui.image(path).props("fit=contain").classes("still")
                     ui.label(path.name).classes("subtext")
+        summary()
+        conversation = box("conversation panel surface render-activity")
+        conversation.set_visibility(False)
+
         async def render():
-            await perform(lambda log: process(job, log, True), "Congelando escena y renderizando…", completed)
+            conversation.set_visibility(True)
+            ui.run_javascript("document.querySelector('.render-activity').scrollIntoView({block:'center'})")
+            def launch(log):
+                log("Retomando la escena con las imágenes aprobadas")
+                return process(job, log, True)
+            await run_stage(launch, conversation, [reject, approve])
+
         with box("dialog-actions"):
-            button("Rechazar y archivar", partial(go, delivery, job, "Imágenes rechazadas."), "secondary")
-            button("Aprobar y renderizar", render, "primary", "check")
+            reject = button("Rechazar y archivar", partial(go, delivery, job, "Imágenes rechazadas."), "secondary")
+            approve = button("Aprobar y renderizar", render, "primary", "check")
 
     def video(path):
         ui.video(path, controls=True).classes("player").props("playsinline preload=metadata")
@@ -309,11 +447,10 @@ def page():
                         return
                     password.set_value("")
                     confirm.set_value("")
-                    def archive(log):
-                        log("Verificando el contenido antes de retirar la copia de trabajo…")
+                    def archive(report):
                         if done and not playback.exists():
                             shutil.copyfile(movie(job.stage, job.run), playback)
-                        return job.seal(key)
+                        return job.seal(key, report)
                     def saved(path):
                         if done:
                             left.clear()
@@ -324,25 +461,85 @@ def page():
                             ui.icon("lock").classes("success-icon")
                             ui.label("ZIP cifrado y verificado").classes("section-name")
                             ui.label(str(path.relative_to(ROOT))).classes("subtext")
+                            button("Extraer ZIP", partial(go, extract, path.parent), "secondary", "folder_zip")
                             button("Abrir carpeta", lambda: os.startfile(path.parent), "secondary", "folder_open")
                             button("Volver al estudio", lambda: go(home), "primary")
-                    await perform(archive, "Comprimiendo y comprobando el ZIP…", saved)
+                    await perform(archive, "Preparando el ZIP…", saved, metered=True)
                 button("Cifrar y guardar", seal, "primary", "lock")
+        summary()
 
     def history():
-        title("Entregas", "Reproduce un vídeo antes de elegirlo como base de la siguiente etapa.")
+        title("Entregas", "Para descomprimir un ZIP cifrado, pulsa Extraer ZIP e introduce tu contraseña aquí.")
         found = False
         for stage in STAGES:
             for folder in folders(stage):
-                if not ready(stage, folder):
+                playable = ready(stage, folder)
+                encrypted = (folder / ZIP).is_file()
+                if not playable and not encrypted:
                     continue
                 found = True
+                hint = "ZIP cifrado" if encrypted else "Entrega anterior sin cifrar"
+                if not playable:
+                    hint += " · Intento incompleto o pendiente de cierre"
                 with box("panel pending"):
-                    item(INFO[stage][0], f"{STAGES[stage]} · {folder.name}",
-                         "ZIP cifrado" if (folder / ZIP).exists() else "Entrega anterior sin cifrar",
-                         "Reproducir", partial(go, watch, folder))
+                    item(INFO[stage][0], f"{STAGES[stage]} · {folder.name}", hint,
+                         "Reproducir" if playable else None, partial(go, watch, folder),
+                         partial(go, extract, folder) if encrypted else None)
         if not found:
             ui.label("Aquí aparecerán tus vídeos terminados.").classes("subtext")
+
+    def extract(folder):
+        title("Extraer ZIP", f"{STAGES[folder.parent.name]} · {folder.name} · {assets.format_size((folder / ZIP).stat().st_size)}")
+        destination = Path.home() / "Downloads"
+        if not destination.is_dir():
+            destination = Path.home()
+
+        async def choose_destination():
+            nonlocal destination
+            try:
+                selected = await assets.pick_path("folder", destination)
+                if selected:
+                    destination = selected
+                    location.set_text(str(selected))
+            except Exception as exc:
+                error(exc)
+
+        def extracted(path):
+            form.clear()
+            with form:
+                ui.icon("check_circle").classes("success-icon")
+                ui.label("Extracción completada y verificada").classes("section-name")
+                ui.label(str(path)).style("overflow-wrap:anywhere")
+                button("Abrir archivos", lambda: os.startfile(path), "primary", "folder_open")
+                button("Volver a entregas", partial(go, history), "secondary")
+
+        async def open_zip(check_only=False):
+            password = key.value
+            if not password:
+                error("Escribe la contraseña del ZIP.")
+                return
+            key.set_value("")
+            result.set_text("")
+            if check_only:
+                await perform(lambda report: unpack(folder / ZIP, password, None, report=report),
+                              "Verificando el ZIP…",
+                              lambda count: result.set_text(f"Se verificaron {count:,} archivos. El ZIP se abrió correctamente."),
+                              metered=True)
+            else:
+                await perform(lambda report: extract_delivery(folder, password, destination, report),
+                              "Preparando la extracción…", extracted, metered=True)
+
+        with box("panel surface zip-form") as form:
+            ui.label("El ZIP original se conserva. La copia extraída quedará sin cifrar dentro de una carpeta nueva.").classes("subtext")
+            key = secret("Contraseña del ZIP")
+            key.on("keydown.enter.prevent", lambda: open_zip(False))
+            ui.label("Guardar en").classes("section-name")
+            location = ui.label(str(destination)).style("overflow-wrap:anywhere")
+            button("Cambiar carpeta", choose_destination, "secondary", "folder_open")
+            result = ui.label().props("role=status")
+            with box("dialog-actions"):
+                button("Verificar sin extraer", partial(open_zip, True), "secondary", "verified")
+                button("Extraer archivos", partial(open_zip, False), "primary", "folder_zip")
 
     def watch(folder):
         title(STAGES[folder.parent.name] + " · " + folder.name, "Vista previa de la entrega")

@@ -1,4 +1,5 @@
 """Corridas privadas del estudio. El agente nunca recibe la contraseña."""
+from dataclasses import dataclass
 import json
 import msvcrt
 import os
@@ -71,18 +72,84 @@ def files(folder):
             yield path
 
 
-def unpack(archive, password, target, prefixes):
+@dataclass(frozen=True)
+class ZipProgress:
+    phase: str
+    fraction: float
+    index: int
+    count: int
+    processed: int
+    total: int
+
+
+def transfer(items, phase, report, start=0.0, end=1.0):
+    """Cuenta bytes procesados por bloque, incluso dentro de un MP4 grande."""
+    total = sum(item.file_size for item in items)
+    processed = 0
+
+    def advance(size):
+        nonlocal processed
+        processed += size
+        if report:
+            ratio = processed / total if total else (index - 1) / len(items)
+            report(ZipProgress(phase, start + (end - start) * min(1, ratio),
+                               index, len(items), processed, total))
+
+    for index, item in enumerate(items, 1):
+        advance(0)
+        yield item, advance
+
+
+def copy_stream(src, dst, advance, compare=None):
+    while block := src.read(1024 * 1024):
+        if compare is not None and block != compare.read(len(block)):
+            raise ValueError("La copia no coincide. Se conserva el trabajo original.")
+        if dst is not None:
+            dst.write(block)
+        advance(len(block))
+    if compare is not None and compare.read(1):
+        raise ValueError("El archivo original cambió durante la copia.")
+
+
+def unpack(archive, password, target, prefixes=("",), report=None):
     if not password:
-        raise ValueError("Introduce la contraseña de la entrega aprobada.")
+        raise ValueError("Introduce la contraseña del ZIP.")
     with pyzipper.AESZipFile(archive) as z:
         z.setpassword(password.encode())
-        for item in z.infolist():
-            if not item.filename.startswith(prefixes) or item.is_dir():
-                continue
-            dest = safe_path(target, item.filename)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(item) as src, dest.open("xb") as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
+        items = [i for i in z.infolist() if i.filename.startswith(prefixes) and not i.is_dir()]
+        if not items or any(i.wz_aes_strength != 3 or not i.flag_bits & 1 for i in items):
+            raise ValueError("No se encontró una entrega de AstraBlend cifrada con AES-256.")
+        if target is not None and sum(i.file_size for i in items) > shutil.disk_usage(target).free:
+            raise ValueError("No hay suficiente espacio libre. Elige otra carpeta de destino.")
+        phase = "Verificando el ZIP" if target is None else "Extrayendo y verificando"
+        for item, advance in transfer(items, phase, report):
+            with z.open(item) as src:
+                if target is None:
+                    copy_stream(src, None, advance)
+                    continue
+                dest = safe_path(target, item.filename)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with dest.open("xb") as dst:
+                    copy_stream(src, dst, advance)
+        return len(items)
+
+
+def extract_delivery(folder, password, destination, report=None):
+    """La entrega cifrada se abre solo para lectura. Publica una copia nueva al completar."""
+    if not destination.is_dir():
+        raise ValueError("Elige una carpeta de destino existente.")
+    name = f"AstraBlend-{folder.parent.name}-{folder.name}"
+    with tempfile.TemporaryDirectory(dir=destination, prefix=".astra-") as scratch:
+        staging = Path(scratch) / "contenido"
+        staging.mkdir()
+        unpack(folder / ZIP, password, staging, report=report)
+        result = destination / name
+        suffix = 2
+        while result.exists():
+            result = destination / f"{name}-{suffix}"
+            suffix += 1
+        staging.rename(result)
+    return result
 
 
 def import_parent(stage, number, password, target):
@@ -247,14 +314,19 @@ class Attempt:
         self.assess(log)
 
     def assess(self, log):
+        from activity import PREFIX
         try:
             if self.stage == "final_work" and self.phase != "render":
+                log(PREFIX + "Comprobando las imágenes para tu revisión")
                 if not self.stills() or movie(self.stage, self.run).exists():
                     raise ValueError("Se requieren imágenes de juicio en stills/ antes del render.")
                 self.save("stills")
                 return
+            log(PREFIX + "Comprobando los archivos de la entrega")
             if not ready(self.stage, self.run):
                 raise ValueError(f"Entrega incompleta. Se esperaba {OUTPUT[self.stage]} y los archivos de la etapa.")
+            log(PREFIX + ("Verificando las pistas de vídeo y audio" if self.stage == "postfx"
+                          else "Verificando que el vídeo se pueda reproducir"))
             import imageio_ffmpeg
             check = [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-xerror", "-i",
                      str(movie(self.stage, self.run)), "-map", "0:v:0"]
@@ -292,7 +364,7 @@ class Attempt:
             elif path.is_file():
                 yield path
 
-    def seal(self, password):
+    def seal(self, password, report=None):
         if self.worker_active():
             raise ValueError("La etapa sigue trabajando. Espera a que termine antes de archivar.")
         if not password.strip():
@@ -300,7 +372,7 @@ class Attempt:
         dest = self.folder / ZIP
         temp = self.folder / f"{uuid4().hex}.part"
         if dest.exists():
-            self.verify(dest, password, recovering=True)
+            self.verify(dest, password, recovering=True, report=report)
             self.finish_cleanup()
             return dest
         try:
@@ -308,9 +380,19 @@ class Attempt:
                                      encryption=pyzipper.WZ_AES, strict_timestamps=False) as z:
                 z.setpassword(password.encode())
                 z.setencryption(pyzipper.WZ_AES, nbits=256)
+                entries = []
                 for path in self.contents():
-                    z.write(path, path.relative_to(self.workspace).as_posix())
-            self.verify(temp, password)
+                    name = path.relative_to(self.workspace).as_posix()
+                    safe_path(self.workspace, name)
+                    item = z.zipinfo_cls.from_file(path, name, strict_timestamps=False)
+                    item.compress_type = pyzipper.ZIP_DEFLATED
+                    entries.append(item)
+                for item, advance in transfer(entries, "Comprimiendo y cifrando", report, end=0.5):
+                    with (self.workspace / item.filename).open("rb") as src, z.open(item, "w") as dst:
+                        copy_stream(src, dst, advance)
+            with temp.open("r+b") as written:
+                os.fsync(written.fileno())
+            self.verify(temp, password, report=report)
             if self.phase != "listo":
                 (self.folder / "incompleto").touch()
             temp.rename(dest)
@@ -319,28 +401,24 @@ class Attempt:
         self.finish_cleanup()
         return dest
 
-    def verify(self, archive, password, recovering=False):
+    def verify(self, archive, password, recovering=False, report=None):
         with pyzipper.AESZipFile(archive) as z:
             z.setpassword(password.encode())
             if not z.infolist() or any(i.wz_aes_strength != 3 for i in z.infolist()):
                 raise ValueError("No se pudo verificar el cifrado de la entrega.")
             originals = {p.relative_to(self.workspace).as_posix(): p for p in self.contents()}
-            for item in z.infolist():
+            for item, advance in transfer(z.infolist(), "Verificando el ZIP", report,
+                                          start=0.0 if recovering else 0.5):
                 path = originals.pop(item.filename, None)
                 with z.open(item) as src:
                     if recovering and path is None:
                         # Una limpieza interrumpida puede haber retirado parte de la copia.
-                        while src.read(1024 * 1024):
-                            pass
+                        copy_stream(src, None, advance)
                         continue
                     if path is None:
                         raise ValueError("El archivo original cambió durante la copia.")
                     with path.open("rb") as original:
-                        while block := src.read(1024 * 1024):
-                            if block != original.read(len(block)):
-                                raise ValueError("La copia no coincide. Se conserva el trabajo original.")
-                        if original.read(1):
-                            raise ValueError("El archivo original cambió durante la copia.")
+                        copy_stream(src, None, advance, compare=original)
             if originals:
                 raise ValueError("El ZIP está incompleto. Se conserva el trabajo original.")
 
