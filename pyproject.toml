@@ -15,6 +15,7 @@ dependencies = [
     "trimesh",
     "rich",
     "rarfile",
+    "nicegui[native]>=3,<4",
 ]
 
 [project.optional-dependencies]

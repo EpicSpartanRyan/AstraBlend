@@ -45,12 +45,42 @@ class PipelineTest(unittest.TestCase):
         which.assert_called_once_with("codex2")
         self.assertEqual(execute.call_args.args[0][0], "codex2.exe")
         self.assertEqual(execute.call_args.args[0][1:4], ["exec", "--sandbox", "workspace-write"])
+        self.assertIsNone(execute.call_args.kwargs["env"])
+
+    def test_codex2_powershell_function_without_profile(self):
+        args = SimpleNamespace(dry_run=False, model="6.3 astra")
+        with patch.dict(os.environ, CODEX_HOME="perfil-anterior", ASTRA_CODEX2_MODEL="",
+                        ASTRA_CODEX_MODEL="modelo-de-prueba"), \
+                patch.object(shutil, "which", side_effect={"codex": "codex.exe"}.get), \
+                patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0)) as execute:
+            agent_flow.invoke_agent(ROOT / "iteration/1", args)
+            self.assertEqual(os.environ["CODEX_HOME"], "perfil-anterior")
+        self.assertEqual(execute.call_args.args[0],
+                         ["codex.exe", "exec", "--sandbox", "workspace-write", "--model", "modelo-de-prueba", "-"])
+        self.assertEqual(execute.call_args.kwargs["env"]["CODEX_HOME"], str(Path.home() / ".codex2"))
+        self.assertIn("iteration/1/work/plan.md", execute.call_args.kwargs["input"])
+
+    def test_codex_installed_outside_path(self):
+        with tempfile.TemporaryDirectory(prefix="Codex prueba ") as local, \
+                patch.dict(os.environ, LOCALAPPDATA=local), patch.object(shutil, "which", return_value=None):
+            with self.assertRaisesRegex(SystemExit, "codex2 ni codex.exe"):
+                agent_flow.resolve_cli("codex2")
+            installed = Path(local) / "Programs/OpenAI/Codex/bin/codex.exe"
+            installed.parent.mkdir(parents=True)
+            installed.touch()
+            exe, env = agent_flow.resolve_cli("codex2")
+            self.assertEqual(exe, str(installed))
+            self.assertEqual(env["CODEX_HOME"], str(Path.home() / ".codex2"))
+            with self.assertRaisesRegex(SystemExit, "claude"):
+                agent_flow.resolve_cli("claude")
 
     def test_tasks(self):
         config = json.loads((ROOT / ".vscode/tasks.json").read_text(encoding="utf-8"))
         tasks = config["tasks"]
         self.assertEqual([t["label"] for t in tasks],
                          ["Initial setup", "Prepare assets", "Fast iterate", "Final work", "PostFX"])
+        self.assertEqual(tasks[1]["args"][-1], "scripts/prepare_assets_ui.py")
+        self.assertFalse(any("${input:" in arg for arg in tasks[1]["args"]))
         with tempfile.TemporaryDirectory(prefix="Astra prueba ") as temp:
             project = Path(temp) / "Vídeo & arte"
             for folder in ("scripts", "templates"):
@@ -58,22 +88,29 @@ class PipelineTest(unittest.TestCase):
             for name in ("pyproject.toml", "uv.lock", ".python-version", "AGENTS.md"):
                 shutil.copy2(ROOT / name, project)
             inputs = {item["id"]: item.get("default") for item in config["inputs"]}
-            for key in ("assetsPath", "storyboardPath", "compositionPath", "qualityPath"):
-                folder = Path(temp) / ("Origen " + key)
+            sources = []
+            for kind in ("assets", "storyboard", "composition", "quality"):
+                folder = Path(temp) / ("Origen " + kind)
                 folder.mkdir()
-                inputs[key] = str(folder)
+                sources.extend(["--" + kind, str(folder)])
+                if kind == "storyboard":
+                    Image.new("RGB", (50, 40), "orange").save(folder / "01.png")
+                if kind == "assets":
+                    with zipfile.ZipFile(folder / "world.zip", "w") as archive:
+                        archive.writestr("mundo/level.dat", b"data")
             story = Path(temp) / "Mi guión.txt"
             story.write_text("Escena única.", encoding="utf-8")
-            inputs["scriptPath"] = str(story)
-            Image.new("RGB", (50, 40), "orange").save(Path(inputs["storyboardPath"]) / "01.png")
-            with zipfile.ZipFile(Path(inputs["assetsPath"]) / "world.zip", "w") as archive:
-                archive.writestr("mundo/level.dat", b"data")
+            sources.extend(["--script", str(story)])
 
             def run(index, *extra, expect_error=False):
                 task = tasks[index - 1]
                 self.assertEqual(task["type"], "process")
                 args = [task["command"]]
-                for arg in task["args"]:
+                arguments = task["args"]
+                if index == 2:
+                    # Ensayar el mismo importador sin abrir diálogos en el proyecto temporal.
+                    arguments = [*arguments[:-1], "scripts/prepare_assets.py", *sources]
+                for arg in arguments:
                     if arg.startswith("${input:"):
                         arg = inputs[arg[8:-1]]
                     args.append(arg.replace("${workspaceFolder}", str(project)))

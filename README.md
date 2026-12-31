@@ -79,18 +79,44 @@ lectura. Si falla la planificación, el agente no arranca.
 Para ejecutar con agente, instala y autentica el CLI del perfil que vas a usar.
 El selector conserva `6.3 astra` para Codex y `opus 5.5` para Claude Code.
 Son etiquetas de perfil. Por defecto cada CLI usa su modelo configurado.
-Puedes fijar identificadores válidos mediante `ASTRA_CODEX_MODEL` o
-`ASTRA_CLAUDE_MODEL` en el entorno de VS Code. Si falta el CLI seleccionado
-o devuelve un error, la tarea falla y conserva el plan.
+Las tareas se ejecutan con `-NoProfile`. Para `6.3 astra`, AstraBlend busca
+primero un ejecutable `codex2`. Si solo tienes la función de PowerShell,
+busca `codex` en el PATH y después en `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`.
+En ese caso usa `%USERPROFILE%\.codex2` como `CODEX_HOME` solo para el proceso
+de Codex. Puedes fijar el modelo con `ASTRA_CODEX2_MODEL` o, si no está definida,
+`ASTRA_CODEX_MODEL`. Para Claude usa `ASTRA_CLAUDE_MODEL`. Si falta el CLI
+seleccionado o devuelve un error, la tarea falla y conserva el plan.
+
+## Preparar recursos en la ventana de NiceGUI
+
+En VS Code abre **Terminal → Run Task → Prepare assets**. La ventana usa el
+selector de Windows y procesa los archivos en tu equipo. Si ya tenías el proyecto
+instalado y falta NiceGUI, basta con `uv sync --locked --inexact`.
+
+![Ventana de Prepare assets](docs/prepare-assets.png)
+
+- Elige el **guion** (TXT UTF-8, PDF o DOCX), la carpeta de **storyboard**
+  con imágenes JPG, PNG o WebP y la carpeta de **modelos y mundo**.
+  Puedes omitir ambas referencias sin preparar carpetas vacías.
+- Si ya organizaste los materiales, **Cargar carpeta base** detecta
+  `storyboard/`, `assets/`, `composition_reference/` y `quality_reference/`.
+  Busca un guion en `script/` o en la carpeta base. Si hay varios candidatos,
+  elígelo manualmente. Cargar otra carpeta base reemplaza la selección.
+- Revisa las viñetas, la cantidad de archivos y el tamaño. Pasa el puntero por
+  un nombre para ver su ruta completa. **Importar recursos** inicia la copia.
+  Si un archivo ya existe en la misma ruta de destino, se reemplaza.
+
+Puedes abrir la misma ventana desde PowerShell con
+`.\.venv\Scripts\python.exe scripts/prepare_assets_ui.py`. Para automatizar la
+importación sin interfaz usa `scripts/prepare_assets.py` con `--script`,
+`--storyboard` y `--assets`. Los argumentos `--composition` y `--quality` son opcionales.
 
 ## Producción
 
 Ejecuta las tareas desde **Terminal → Run Task** en este orden.
 
 1. **Initial setup** prepara el entorno como se explica arriba.
-2. **Prepare assets** recibe un guion TXT UTF-8, PDF o DOCX y las rutas de
-   storyboard, assets y referencias de composición y calidad. Usa carpetas
-   vacías para referencias opcionales. Copia a `script/`, `storyboard/`,
+2. **Prepare assets** abre la ventana de selección. Copia a `script/`, `storyboard/`,
    `assets/`, `composition_reference/` y `quality_reference/`, extrae
    `script/script.txt` y descomprime mundos ZIP/RAR en `assets/minecraft_world/`.
    `manifest.json` registra las entradas de esta importación con tamaño y SHA-256.
@@ -112,9 +138,10 @@ Ejecuta las tareas desde **Terminal → Run Task** en este orden.
 
 ## Verificación en seco
 
-La prueba de Windows crea un proyecto temporal, usa los argumentos de
-`.vscode/tasks.json`, ejecuta el setup con `-PythonOnly` y recorre las tareas
-2 a 5 con datos de prueba. Comprueba también que repetir una corrida preserve
+La prueba de Windows crea un proyecto temporal, comprueba `.vscode/tasks.json`,
+ejecuta el setup con `-PythonOnly` y recorre las tareas 2 a 5 con datos de
+prueba. El paso 2 usa el importador de terminal y los selectores se prueban
+con respuestas simuladas. Comprueba también que repetir una corrida preserve
 la anterior. Desde la raíz, con el entorno preparado, ejecuta lo siguiente.
 
 ```powershell

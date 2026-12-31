@@ -92,17 +92,37 @@ def write_plan(run, goal, args, brief, previous=None):
     print(f"Plan Nebula: {path}", flush=True)
 
 
+def resolve_cli(cli):
+    """Resuelve el ejecutable y el entorno privado del proceso que lo ejecutará."""
+    exe = shutil.which(cli)
+    if exe:
+        return exe, None
+    if cli != "codex2":
+        raise SystemExit(f"No se encontró {cli} en PATH. Revisa el perfil de la tarea.")
+
+    # Con -NoProfile, la función de PowerShell codex2 no está disponible.
+    # Reproduce su selección de cuenta sin modificar el entorno de VS Code.
+    exe = shutil.which("codex")
+    if not exe and (local := os.getenv("LOCALAPPDATA")):
+        installed = Path(local) / "Programs" / "OpenAI" / "Codex" / "bin" / "codex.exe"
+        if installed.is_file():
+            exe = str(installed)
+    if not exe:
+        raise SystemExit("No se encontró codex2 ni codex.exe. Instala Codex o añade su directorio al PATH de VS Code.")
+    return exe, {**os.environ, "CODEX_HOME": str(Path.home() / ".codex2")}
+
+
 def invoke_agent(run, args):
     if args.dry_run:
         print("Ensayo en seco. Sin agente.")
         return
     claude = args.model == "opus 5.5"
     cli = "claude" if claude else "codex2"
-    exe = shutil.which(cli)
-    if not exe:
-        raise SystemExit(f"No se encontró {cli} en PATH. Revisa el perfil de la tarea.")
+    exe, env = resolve_cli(cli)
     command = [exe, "-p"] if claude else [exe, "exec", "--sandbox", "workspace-write"]
     model = os.getenv(f"ASTRA_{cli.upper()}_MODEL")
+    if not claude and not model:
+        model = os.getenv("ASTRA_CODEX_MODEL")
     if model:
         command.extend(["--model", model])
     if not claude:
@@ -111,8 +131,9 @@ def invoke_agent(run, args):
     prompt = (f"Lee AGENTS.md, {relative}/work/plan.md y {relative}/brief.md. "
               "Ejecuta solo los pasos activos de esta corrida en el orden del plan. "
               "Respeta las aprobaciones. Un solo agente, sin subagentes.")
-    print(f"Perfil {args.model} con {cli} ({model or 'modelo configurado en el CLI'})", flush=True)
-    result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=ROOT)
+    launcher = f"{exe} · CODEX_HOME={env['CODEX_HOME']}" if env else exe
+    print(f"Perfil {args.model} con {launcher} ({model or 'modelo configurado en el CLI'})", flush=True)
+    result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=ROOT, env=env)
     if result.returncode:
         raise SystemExit(result.returncode)
 

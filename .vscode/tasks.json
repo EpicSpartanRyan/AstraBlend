@@ -1,31 +1,6 @@
 {
   "inputs": [
     {
-      "description": "Ruta del guion (pdf, docx, txt)",
-      "id": "scriptPath",
-      "type": "promptString"
-    },
-    {
-      "description": "Carpeta de storyboard (jpg, png...)",
-      "id": "storyboardPath",
-      "type": "promptString"
-    },
-    {
-      "description": "Carpeta de assets .glb + mundo Minecraft (rar, zip, carpeta con .dat)",
-      "id": "assetsPath",
-      "type": "promptString"
-    },
-    {
-      "description": "Carpeta de videos de referencia de composicion",
-      "id": "compositionPath",
-      "type": "promptString"
-    },
-    {
-      "description": "Carpeta de videos de referencia de calidad visual",
-      "id": "qualityPath",
-      "type": "promptString"
-    },
-    {
       "default": "1",
       "description": "Numero de iteracion aprobada (para final work)",
       "id": "iterationNum",
@@ -73,17 +48,7 @@
         "Bypass",
         "-File",
         "${workspaceFolder}/scripts/run_python.ps1",
-        "scripts/prepare_assets.py",
-        "--script",
-        "${input:scriptPath}",
-        "--storyboard",
-        "${input:storyboardPath}",
-        "--assets",
-        "${input:assetsPath}",
-        "--composition",
-        "${input:compositionPath}",
-        "--quality",
-        "${input:qualityPath}"
+        "scripts/prepare_assets_ui.py"
       ],
       "command": "powershell.exe",
       "label": "Prepare assets",
