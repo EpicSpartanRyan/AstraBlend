@@ -11,8 +11,8 @@ STAGES = {
     "storyboard": ("Astra", ("historia",), "Cruzar viñetas y beats. Fijar encuadres, timing y efectos."),
     "modelos": ("Blockbench", ("storyboard",), "Inventariar assets y crear solo los GLB faltantes."),
     "iteracion": ("Rust", ("modelos",), "Animar, limpiar y publicar GLB, preview y notas. Esperar aprobación."),
-    "stills": ("Blender", ("iteracion",), "Importar el GLB aprobado. Comparar stills pequeños y corregir."),
-    "final": ("Blender", ("stills",), "Tras aprobar stills, congelar la escena y renderizar en Cycles."),
+    "stills": ("Blender", ("iteracion",), "Refinar animación, cámara y efectos del GLB en Blender. Revisar el movimiento y corregir stills pequeños."),
+    "final": ("Blender", ("stills",), "Tras aprobar stills, congelar la escena refinada y renderizar en Cycles con color plano y el formato elegido."),
     "color": ("Python", ("final",), "Evaluar la hoja antes/después y aplicar el grade al render aprobado."),
     "audio": ("Python", ("final",), "Generar y sincronizar audio local con la imagen aprobada."),
     "postfx": ("Python", ("color", "audio"), "Mezclar y verificar vídeo y audio del MP4 exportado."),
@@ -161,6 +161,9 @@ def invoke_agent(run, args):
     prompt = (f"Lee AGENTS.md, {relative}/work/plan.md y {relative}/brief.md. "
               "Ejecuta solo los pasos activos de esta corrida en el orden del plan. "
               "Respeta las aprobaciones. Un solo agente, sin subagentes.")
+    if run.parent.name == "final_work":
+        prompt += (" Refina la animación en Blender conservando el montaje aprobado. "
+                   "Aplica work/render_settings.json desde la importación y reserva el grading para PostFX.")
     if studio:
         from activity import INSTRUCTIONS
         prompt += INSTRUCTIONS

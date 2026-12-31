@@ -1,5 +1,6 @@
 """Entrada para una única etapa del estudio, desde su copia de trabajo."""
 import argparse
+import json
 import msvcrt
 import os
 import sys
@@ -15,9 +16,13 @@ def main():
     if stage == "approved":
         args = agent_options(argparse.ArgumentParser())
         run = ROOT / "final_work" / number
+        settings = json.loads((run / "work/render_settings.json").read_text("utf-8"))
         note = ("\n\n## Aprobación humana recibida en el estudio\n"
                 "Los stills han sido aprobados. Continúa esta misma corrida. "
-                "Congela la escena y renderiza en Cycles. Entrega render/final.mp4 en H.264.\n")
+                "Conserva el refinamiento de animación aprobado y revisa work/mejoras.md. "
+                f"Congela la escena al 100 % a {settings['width']} × {settings['height']}, "
+                f"{settings['fps']} fps y color plano AgX Very Low Contrast. "
+                "Renderiza en Cycles sin grading ni LUT. Entrega render/final.mp4 en H.264.\n")
         for name in ("brief.md", "work/plan.md"):
             with (run / name).open("a", encoding="utf-8") as f:
                 f.write(note)

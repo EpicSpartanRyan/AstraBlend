@@ -13,13 +13,14 @@ import pyzipper
 
 import prepare_assets_ui as assets
 from activity import parse_line
+from render_options import DEFAULT_FPS, DEFAULT_RESOLUTION, FRAME_RATES, RESOLUTIONS
 from prepare_assets_ui import DESIGN, box, button
 from studio import (Attempt, OUTPUT, PARENT, PENDING, ROOT, STAGES, ZIP, ZipProgress,
                     extract_delivery, folders, install, movie, ready, unpack)
 
 INFO = {
     "iteration": ("animation", "Anima desde el guion, el storyboard y los modelos."),
-    "final_work": ("view_in_ar", "Revisa los encuadres y renderiza la iteración elegida en Cycles."),
+    "final_work": ("view_in_ar", "Refina la animación en Blender y renderiza en Cycles para PostFX."),
     "postfx": ("tune", "Aplica color, sonido y mezcla al render aprobado."),
 }
 
@@ -314,6 +315,13 @@ def page():
                 else:
                     ui.label("Se usarán únicamente los recursos preparados.").classes("subtext")
 
+                if stage == "final_work":
+                    formats = {name: f"{name} · {w} × {h}" for name, (w, h) in RESOLUTIONS.items()}
+                    resolution = ui.select(formats, value=DEFAULT_RESOLUTION, label="Resolución").props("outlined dense")
+                    fps = ui.select({n: f"{n} fps" for n in FRAME_RATES}, value=DEFAULT_FPS,
+                                    label="Fotogramas por segundo").props("outlined dense")
+                    ui.label("Color plano · AgX de muy bajo contraste. El grading y las LUT se aplican en PostFX.").classes("subtext")
+
                 async def start():
                     if previous and (not base.value or not approval.value):
                         error("Selecciona y aprueba una entrega.")
@@ -324,17 +332,20 @@ def page():
                     prompt.set_value("")
                     details = "\n\n".join(messages)
                     model = profile.value
+                    options = {"resolution": resolution.value, "fps": fps.value} if stage == "final_work" else {}
                     parent = base.value if previous else ""
                     password = unlock.value if previous else ""
                     if previous:
                         unlock.set_value("")
                     def launch(log):
                         log(f"Abriendo la entrega aprobada {parent}" if parent else "Preparando una copia limpia de los recursos")
-                        job = Attempt.create(stage, model, details, parent, password)
+                        job = Attempt.create(stage, model, details, parent, password, **options)
                         return process(job, log)
                     controls = [prompt, profile, start_button]
                     if previous:
                         controls.extend([base, unlock, approval])
+                    if options:
+                        controls.extend([resolution, fps])
                     heading.set_text("Actividad del agente")
                     for element in (prompt, hint, info):
                         element.set_visibility(False)
@@ -396,7 +407,19 @@ def page():
             button("Verificar y terminar", retry, "primary", "lock")
 
     def review(job, _):
-        title("Revisar imágenes", f"Final work · {job.number} · Comprueba iluminación, materiales y encuadres.")
+        title("Revisar imágenes", f"Final work · {job.number} · Comprueba poses, movimiento, luz y encuadres.")
+        if job.render:
+            ui.label(f"Salida de Cycles · {job.render['width']} × {job.render['height']} · "
+                     f"{job.render['fps']} fps · Color plano para PostFX").classes("section-header")
+        clip = job.run / "stills/movimiento.mp4"
+        if clip.is_file():
+            with box("panel surface"):
+                ui.label("Prueba de movimiento en Blender").classes("section-name")
+                video(clip)
+        notes = job.run / "work/mejoras.md"
+        if notes.is_file():
+            with ui.expansion("Mejoras por plano", icon="animation").classes("activity-summary"):
+                ui.label(notes.read_text("utf-8", errors="replace")).style("white-space:pre-wrap;overflow-wrap:anywhere")
         with box("stills"):
             for path in job.stills():
                 with box("panel"):

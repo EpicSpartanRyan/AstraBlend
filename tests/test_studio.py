@@ -15,6 +15,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import studio
+import notifications
+from render_options import check_final, render_options, target_frames
 from studio import Attempt
 
 
@@ -76,13 +78,20 @@ class StudioTest(unittest.TestCase):
             Attempt.create("final_work", "6.3 astra", parent="2", password="incorrecta")
         with self.assertRaises(ValueError):
             Attempt.create("postfx", "6.3 astra", parent="2", password="contraseña única")
-        final = Attempt.create("final_work", "6.3 astra", parent="2", password="contraseña única")
+        final = Attempt.create("final_work", "6.3 astra", parent="2", password="contraseña única",
+                               resolution="2K", fps=60)
+        final = Attempt.recover(final.folder)
+        self.assertEqual(final.render, render_options("2K", 60))
         self.assertTrue((final.workspace / "iteration/2/publish/scene.glb").is_file())
         self.assertTrue((final.workspace / "assets/new.glb").is_file())
         self.assertFalse((final.workspace / "iteration/2/work").exists())
         with self.assertRaisesRegex(ValueError, "imágenes"):
             final.start(lambda _: None)
         self.assertTrue((final.run / "work/build_scene.py").exists())
+        profile = json.loads((final.run / "work/render_settings.json").read_text("utf-8"))
+        self.assertEqual(profile, final.render)
+        self.assertEqual((profile["width"], profile["height"], profile["fps"]), (2560, 1440, 60))
+        self.assertIn("2560 × 1440", (final.run / "work/plan.md").read_text("utf-8"))
         (final.run / "render/final.mp4").write_bytes(b"render")
         final.save("listo")
         final.seal("segunda")
@@ -173,6 +182,33 @@ class StudioTest(unittest.TestCase):
             studio.extract_delivery(folder, "contraseña de prueba", self.root)
         self.assertFalse(list(self.root.glob(".astra-*")))
         self.assertEqual(archive.read_bytes(), broken)
+
+    def test_chime_and_silent_mode(self):
+        with patch.dict(os.environ, ASTRA_NO_CODEX="", ASTRA_SILENT=""), \
+                patch.object(notifications.winsound, "MessageBeep") as bell:
+            notifications.chime()
+            bell.assert_called_once_with(notifications.winsound.MB_ICONASTERISK)
+            with patch.dict(os.environ, ASTRA_SILENT="1"):
+                notifications.chime()
+            self.assertEqual(bell.call_count, 1)
+            bell.side_effect = RuntimeError("Audio no disponible")
+            notifications.chime()
+
+    def test_video_format_and_duplicate(self):
+        import imageio_ffmpeg
+        output = self.root / "final.mp4"
+        preview = self.root / "preview.mp4"
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi",
+                        "-i", "color=c=gray:s=1280x720:r=30:d=0.4", "-threads", "1",
+                        "-c:v", "libx264", str(output)], check=True)
+        self.assertEqual(target_frames(output, 60), 24)
+        check_final(output, preview, render_options("720p", 30))
+        for size, fps in (("1080p", 30), ("720p", 24)):
+            with self.assertRaisesRegex(ValueError, "Se eligió"):
+                check_final(output, preview, render_options(size, fps))
+        shutil.copyfile(output, preview)
+        with self.assertRaisesRegex(ValueError, "idéntico"):
+            check_final(output, preview, render_options("720p", 30))
 
     def test_unsafe_paths(self):
         for name in ("../a", "//share", "C:/a", r"foo\..\a", "a:b", "x/../file", "NUL"):

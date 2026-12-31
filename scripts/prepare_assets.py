@@ -152,6 +152,8 @@ def main():
         except (OSError, ValueError) as exc:
             parser.error(f"--{kind} · {exc}")
     prepare(sources)
+    from notifications import chime
+    chime()
 
 
 if __name__ == "__main__":

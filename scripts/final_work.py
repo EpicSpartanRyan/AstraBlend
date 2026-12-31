@@ -1,15 +1,21 @@
 """Prepara Blender desde la iteración elegida y aprobada por el usuario."""
 import argparse
+import json
 import shutil
 
 from agent_flow import ROOT, agent_options, invoke_agent, new_run, progress, write_plan
 from references import VID, extract_frames, prepared_files
+from render_options import (DEFAULT_FPS, DEFAULT_RESOLUTION, FRAME_RATES, RESOLUTIONS,
+                            check_final, render_options, target_frames)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iteration", type=int, required=True)
+    parser.add_argument("--resolution", choices=RESOLUTIONS, default=DEFAULT_RESOLUTION)
+    parser.add_argument("--fps", type=int, choices=FRAME_RATES, default=DEFAULT_FPS)
     args = agent_options(parser)
+    settings = render_options(args.resolution, args.fps)
     it = ROOT / "iteration" / str(args.iteration)
     if args.iteration < 1 or not it.is_dir():
         parser.error(f"No existe {it}. Ejecuta Fast iterate primero.")
@@ -19,28 +25,62 @@ def main():
         required = [publish / "preview.mp4", publish / "notes.md"]
         if not all(p.is_file() for p in required) or not any(p.is_file() for p in publish.glob("*.glb")):
             parser.error(f"Faltan GLB, preview.mp4 o notes.md en {publish}. Vuelve a Fast iterate.")
+        settings["frames"] = target_frames(publish / "preview.mp4", args.fps)
     run = new_run(ROOT / "final_work", ("stills", "render"), f"{it.name}-")
     videos = prepared_files("quality", "quality_reference", VID)
     brief = f"""# Final work {run.name}
 
-- Toma iteration/{it.name}/publish/ (GLB, preview y notas) como base.
-  Conserva el timing aprobado. Si falta un modelo, vuelve a Fast iterate.
-- Construye en work/build_scene.py con bpy headless y Blender de tools/blender/.
-  Usa MCP solo para inspección y ajustes en vivo. Nodos primero y
-  work/voxel_rim.osl con OptiX solo si aporta.
-- Compara stills/ con quality_reference/ ({len(videos)} vídeos) y stills/quality_frames/.
-  Documenta los tres indicios de CGI más visibles, corrige y repite.
-- Espera aprobación de stills. Congela la escena antes del render Cycles
-  a render/. Reserva color y sonido para PostFX.
+## Animación final en Blender
+
+- Lee el GLB, el preview y las notas de iteration/{it.name}/publish/. Fija los cortes,
+  los encuadres esenciales y los momentos de la acción en segundos. Conserva su duración.
+  Usa el GLB aprobado como punto de partida. Está prohibido usar el vídeo previo como
+  imagen de fondo, reescalarlo o limitarse a renderizar la importación sin refinarla.
+- Trabaja en work/build_scene.py con bpy headless y tools/blender/. Usa el MCP solo
+  para inspección y ajustes en vivo. Si falta un modelo, vuelve a Fast iterate.
+- Refina el movimiento plano por plano en Blender. Corrige curvas de animación,
+  interpolación, arcos y cambios de velocidad entre las poses clave. Revisa anticipación,
+  peso, apoyos, deslizamientos y penetraciones. Ajusta el rig, la mirada y el movimiento
+  secundario cuando corresponda. Respeta las pausas y la intención del storyboard.
+- Suaviza las trayectorias de cámara y el enfoque sin mover los cortes. Mejora los
+  efectos animados, la profundidad, la iluminación y las sombras de contacto. Mantén la
+  estética pixel-art. Usa nodos y solo añade work/voxel_rim.osl con OptiX si aporta.
+- Revisa el movimiento a velocidad real con pruebas pequeñas. Compara instantes
+  equivalentes del preview y Blender. Incluye en stills/ una tira de poses consecutivas
+  del movimiento principal. Tras los stills pequeños, prepara un clip corto a baja
+  resolución en stills/movimiento.mp4 (H.264) para juzgar el movimiento refinado
+  antes del render grande. Anota en work/mejoras.md los cambios por plano y tiempo.
+  Compara con quality_reference/ ({len(videos)} vídeos) y stills/quality_frames/. Documenta
+  los tres indicios de CGI más visibles, corrige y repite antes de pedir aprobación.
+
+## Salida y color
+
+- Lee work/render_settings.json. Configura {args.fps} fps ANTES de importar el GLB.
+  Trabaja en segundos y evalúa el movimiento en cada fotograma. No dupliques imágenes
+  para aumentar los fps. Si hay un valor frames en el JSON, usa esa cantidad total
+  de fotogramas. Comprueba que se conservan el ritmo y la duración del preview.
+- Usa en las pruebas y en el máster una base plana, suave y ligeramente lavada. AgX
+  con Very Low Contrast, luz neutra y relleno difuso, sombras abiertas y altas luces
+  con detalle. Evita saturación intensa, negros empastados y blancos recortados.
+  Sin grading creativo, LUTs, viñeta, grano ni audio. Reserva todo ello para PostFX.
+- Tras aprobar las imágenes restaura la escala al 100 %, congela la escena refinada
+  y renderiza en Cycles a {settings['width']} × {settings['height']} ({args.resolution}),
+  {args.fps} fps constantes. Guarda la secuencia de alta precisión en render/ y entrega
+  render/final.mp4 en H.264 para revisión. Verifica dimensiones, fps y duración.
 """
     write_plan(run, "final", args, brief, previous=it)
-    progress("Preparando las plantillas de escena y shaders de Blender")
+    (run / "work/render_settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    progress(f"Configurando Blender a {args.resolution} y {args.fps} fps con color plano")
     for name in ("build_scene.py", "voxel_rim.osl"):
         shutil.copy2(ROOT / "templates" / name, run / "work" / name)
     if videos:
         progress("Extrayendo fotogramas de referencia para comparar la iluminación")
     extract_frames(videos, run / "stills/quality_frames")
     invoke_agent(run, args)
+    if not args.dry_run and __name__ == "__main__" and (run / "render/final.mp4").is_file():
+        from notifications import chime
+        check_final(run / "render/final.mp4", publish / "preview.mp4", settings)
+        chime()
 
 
 if __name__ == "__main__":

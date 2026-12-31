@@ -13,6 +13,7 @@ from webview import FileDialog
 
 from prepare_assets import REQUIRED, ROOT, Source, detect_sources, prepare, scan_source
 from references import IMG
+from notifications import chime
 
 DESIGN = Path(__file__).with_name("ui")
 # NiceGUI termina el proceso al cerrar la ventana. Espera a que acabe una copia en curso.
@@ -211,6 +212,7 @@ def page(on_back=None):
             count = await loop.run_in_executor(IMPORTS, prepare, sources.copy(), report)
             result.set_text(f"{count} archivos registrados en manifest.json.")
             finished.open()
+            chime()
         except Exception as exc:
             show_error(f"No se completó la importación. {exc}")
         finally:

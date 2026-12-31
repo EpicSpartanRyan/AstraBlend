@@ -13,6 +13,20 @@
       "default": "1-1"
     },
     {
+      "id": "finalResolution",
+      "type": "pickString",
+      "description": "Resolución de Cycles (2K = 2560 × 1440, 4K = 3840 × 2160)",
+      "options": ["720p", "1080p", "2K", "4K"],
+      "default": "1080p"
+    },
+    {
+      "id": "finalFPS",
+      "type": "pickString",
+      "description": "Fotogramas por segundo de Final work",
+      "options": ["24", "30", "60"],
+      "default": "24"
+    },
+    {
       "id": "modelChoice",
       "type": "pickString",
       "description": "Perfil del agente (modelo configurado en el CLI)",
@@ -100,6 +114,10 @@
         "scripts/final_work.py",
         "--iteration",
         "${input:iterationNum}",
+        "--resolution",
+        "${input:finalResolution}",
+        "--fps",
+        "${input:finalFPS}",
         "--model",
         "${input:modelChoice}"
       ],

@@ -65,6 +65,9 @@ def main():
         progress("Extrayendo fotogramas de las referencias de composición")
     extract_frames(videos, run / "stills/composition_frames")
     invoke_agent(run, args)
+    if not args.dry_run and __name__ == "__main__" and (run / "publish/preview.mp4").is_file():
+        from notifications import chime
+        chime()
 
 
 if __name__ == "__main__":

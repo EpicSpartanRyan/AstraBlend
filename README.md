@@ -24,8 +24,14 @@ El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo 
    los pasos que ejecuta el estudio. Al terminar, despliega **Actividad del agente**
    para ver el historial de la sesión.
 4. Para Final work, selecciona y aprueba una iteración. Para PostFX aprueba un
-   Final work. Si está cifrado, introduce su clave. Final work se detiene para
-   mostrar los stills. Solo **Aprobar y renderizar** continúa ese mismo intento.
+   Final work. Si está cifrado, introduce su clave. En **Final work** selecciona
+   720p, 1080p, 2K (2560 × 1440) o 4K (3840 × 2160) a 24, 30 o 60 fps. Los valores
+   iniciales son 1080p y 24 fps. La tarea independiente ofrece los mismos controles.
+   Blender conserva el montaje y refina las poses, las curvas, la cámara y los efectos.
+   Revisa los stills, la prueba de movimiento y las notas de mejora cuando estén
+   disponibles. **Aprobar y renderizar** continúa ese intento con la selección guardada.
+   Cycles usa AgX Very Low Contrast y PNG de 16 bits como base plana. El grading,
+   las LUT opcionales y el sonido de la pieza corresponden a PostFX.
 5. Al terminar, revisa el MP4 con los controles del reproductor y escribe dos veces
    la contraseña. **Cifrar y guardar** crea `entrega.zip` en la carpeta numerada de la
    etapa y verifica su contenido antes de retirar los temporales. Guarda la clave
@@ -37,6 +43,11 @@ El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo 
    **Extraer archivos** escribe una carpeta nueva sin cifrar en Descargas o en
    la ubicación que elijas. Si el nombre ya existe, se añade un número. El ZIP
    original se conserva. También puedes usar 7-Zip para abrir estos ZIP AES-256.
+
+Al terminar correctamente cada una de las cinco tareas, AstraBlend reproduce el
+aviso de Windows. Su volumen depende de los sonidos del sistema. Para silenciar
+los avisos inicia el estudio con `$env:ASTRA_SILENT = "1"`. Los ensayos en seco
+y las pausas de aprobación no producen el aviso de entrega.
 
 El estudio usa una copia de trabajo por intento en `%LOCALAPPDATA%\AstraBlend\sesiones`.
 Copia los recursos preparados y únicamente la publicación o el render aprobado.

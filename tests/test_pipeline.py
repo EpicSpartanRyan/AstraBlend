@@ -140,7 +140,13 @@ class PipelineTest(unittest.TestCase):
                 self.assertIn(folder + "/work/plan.md", (project / folder / "brief.md").read_text("utf-8"))
             self.assertTrue((project / "iteration/1/stills/storyboard_contact_sheet.jpg").is_file())
             self.assertTrue((project / "final_work/1-1/work/build_scene.py").is_file())
+            default = json.loads((project / "final_work/1-1/work/render_settings.json").read_text("utf-8"))
+            self.assertEqual((default["width"], default["height"], default["fps"]), (1920, 1080, 24))
+            inputs.update(finalResolution="4K", finalFPS="30")
             run(4)
+            custom = json.loads((project / "final_work/1-2/work/render_settings.json").read_text("utf-8"))
+            self.assertEqual((custom["width"], custom["height"], custom["fps"]), (3840, 2160, 30))
+            self.assertEqual(custom["look"], "AgX - Very Low Contrast")
             self.assertTrue((project / "final_work/1-2/work/plan.md").is_file())
             inputs["finalFolder"] = "../iteration/1"
             self.assertIn("--final debe tener la forma", run(5, expect_error=True))

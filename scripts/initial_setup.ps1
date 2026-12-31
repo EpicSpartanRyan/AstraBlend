@@ -220,4 +220,5 @@ if (Get-Command npx.cmd -ErrorAction SilentlyContinue) {
 
 if ($script:Warnings.Count -eq 0) { Ok "Initial setup completo sin avisos" }
 else { Write-Host "Initial setup con $($script:Warnings.Count) aviso(s):"; $script:Warnings | ForEach-Object { Write-Host " - $_" } }
+& ".\.venv\Scripts\python.exe" "scripts\notifications.py"
 exit 0

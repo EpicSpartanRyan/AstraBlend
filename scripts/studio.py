@@ -15,6 +15,8 @@ from uuid import uuid4
 import pyzipper
 
 from agent_flow import ROOT
+from notifications import chime
+from render_options import DEFAULT_FPS, DEFAULT_RESOLUTION, check_final, render_options
 from prepare_assets import DESTINATIONS, extract_world
 
 STAGES = {"iteration": "Fast iterate", "final_work": "Final work", "postfx": "PostFX"}
@@ -242,11 +244,12 @@ def discard(workspace):
 
 
 class Attempt:
-    def __init__(self, folder, token, model, phase):
+    def __init__(self, folder, token, model, phase, render=None):
         self.folder = folder
         self.stage = folder.parent.name
         self.number = folder.name
         self.model = model
+        self.render = render
         self.workspace = CACHE / token
         self.run = self.workspace / self.stage / self.number
         self.phase = phase
@@ -261,13 +264,17 @@ class Attempt:
     def save(self, phase):
         self.phase = phase
         data = {"token": self.workspace.name, "model": self.model, "phase": phase}
+        if self.render:
+            data["render"] = self.render
         tmp = self.folder / (PENDING + ".tmp")
         tmp.write_text(json.dumps(data), "utf-8")
         tmp.replace(self.folder / PENDING)
 
     @classmethod
-    def create(cls, stage, model, details="", parent="", password=""):
+    def create(cls, stage, model, details="", parent="", password="", *,
+               resolution=DEFAULT_RESOLUTION, fps=DEFAULT_FPS):
         previous = PARENT[stage]
+        render = render_options(resolution, fps) if stage == "final_work" else None
         if previous and not valid_id(previous, parent):
             raise ValueError("Elige y aprueba una base para continuar.")
         prefix = parent + "-" if previous else ""
@@ -284,7 +291,7 @@ class Attempt:
                         if p.name.startswith(prefix)), default=0)
             folder = base / f"{prefix}{last + 1}"
             folder.mkdir()
-            job = cls(folder, space.name, model, "nuevo")
+            job = cls(folder, space.name, model, "nuevo", render)
             job.save("nuevo")
             return job
         except BaseException:
@@ -305,6 +312,8 @@ class Attempt:
         if not approved and PARENT[self.stage]:
             command.extend(["--iteration" if self.stage == "final_work" else "--final",
                             self.number.rsplit("-", 1)[0]])
+        if self.render and not approved:
+            command.extend(["--resolution", self.render["resolution"], "--fps", str(self.render["fps"])])
         self.save("render" if approved else "ejecutando")
         try:
             execute(command, self.workspace, log)
@@ -333,7 +342,11 @@ class Attempt:
             if self.stage == "postfx":
                 check.extend(["-map", "0:a:0"])
             execute([*check, "-t", "1", "-f", "null", "-"], self.workspace, log)
+            if self.render:
+                preview = self.workspace / "iteration" / self.number.split("-")[0] / "publish/preview.mp4"
+                check_final(movie(self.stage, self.run), preview, self.render)
             self.save("listo")
+            chime()
         except BaseException:
             self.save("incompleto")
             raise
