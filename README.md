@@ -30,13 +30,22 @@ la tarea termina con error. Después intenta preparar las herramientas en
 - Descarga Blender portable e intenta instalar BlendPresence y MCprep.
   Activa los complementos que necesites en Blender. Para inspección en vivo
   sigue la [instalación del MCP de Blender](https://www.blender.org/lab/mcp-server/).
-  Si necesitas Mineways, colócalo en `tools/mineways/`.
+- Instala [Mineways](https://www.realtimerendering.com/erich/minecraft/public/mineways/)
+  14.03 para Windows x64 en `tools/mineways/Mineways.exe`. Comprueba el SHA-256
+  del ejecutable antes de instalarlo y conserva las instalaciones existentes.
 - Prepara 7-Zip para RAR, descarga Blockbench portable y los dos archivos de
   [Blockbench MCP](https://github.com/RenasDemirbas/BlockBenchMCP).
   Carga `tools/blockbench/blockbench_mcp.js` desde **File → Plugins** y registra
   el servidor en tu cliente. Para Codex usa el comando que imprime el setup.
 - Intenta instalar las tres skills de referencia de
   [color grading](skills/color-grading/SKILL.md) con `npx.cmd`.
+
+Para instalar o verificar solo Mineways, ejecuta este comando desde la raíz
+del proyecto. Si el ejecutable ya coincide, la comprobación funciona sin conexión.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\initial_setup.ps1 -MinewaysOnly
+```
 
 ## Planner de Nebula
 

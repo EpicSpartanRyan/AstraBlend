@@ -1,5 +1,7 @@
 tools/
 .venv/
+.claude/skills/
+.agents/skills/
 __pycache__/
 script/*
 storyboard/*

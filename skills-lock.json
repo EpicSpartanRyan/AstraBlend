@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "better-colors": {
+      "commit": "46f3c57bdbdf8667df2722cd2ae8a2ea6fde9df6",
+      "computedHash": "d39783d5ae1d113949c09575ee16d3b0b3bcce91e1f8e663b4691dbeb0df3e66",
+      "skillPath": "skills/better-colors/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "color-expert": {
+      "commit": "5bf7c7704d56bccc6aeea38c36bcf449abe56a6c",
+      "computedHash": "3a9c503277b6e29765655879003748019e10a7da1264963813f5268ac0d1f283",
+      "skillPath": "SKILL.md",
+      "source": "meodai/skill.color-expert",
+      "sourceType": "github"
+    },
+    "scenario-video-color-grade": {
+      "commit": "e873613a66c4571f9619fea4b524a8c266913867",
+      "computedHash": "971e2976a3d355c35d117d8121d422c883f41cc3825602aa7e4dfdd242f342c2",
+      "skillPath": "skills/scenario-video-color-grade/SKILL.md",
+      "source": "scenario-labs/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

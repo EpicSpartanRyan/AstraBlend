@@ -1,6 +1,7 @@
-param([switch]$PythonOnly)
+param([switch]$PythonOnly, [switch]$MinewaysOnly)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+if ($PythonOnly -and $MinewaysOnly) { throw "Usa -PythonOnly o -MinewaysOnly por separado." }
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $Root
 $Tools = Join-Path $Root "tools"
@@ -8,6 +9,68 @@ New-Item -ItemType Directory -Force $Tools | Out-Null
 $script:Warnings = @()
 function Warn($msg) { $script:Warnings += $msg; Write-Host "AVISO: $msg" -ForegroundColor Yellow }
 function Ok($msg) { Write-Host "OK: $msg" -ForegroundColor Green }
+
+# Evita conflictos de Get-FileHash cuando PowerShell 5.1 hereda modulos de PowerShell 7.
+function Get-MinewaysHash([string]$path) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        return [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace("-", "")
+    } finally {
+        $stream.Dispose()
+        $hasher.Dispose()
+    }
+}
+
+function Install-Mineways {
+    $dir = Join-Path $Tools "mineways"
+    $exe = Join-Path $dir "Mineways.exe"
+    # SHA-256 del ejecutable x64 de Mineways 14.03, igual en ambos ZIP oficiales.
+    $sha256 = "B8ACA1F03EA35F6C4F43FB1F45DCA6F7F377C207879A14993E4A228E3B6DFE57"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    if (Test-Path -LiteralPath $exe) {
+        if ((Get-MinewaysHash $exe) -ne $sha256) {
+            throw "El archivo existente no coincide con Mineways 14.03. Se conserva sin cambios: $exe"
+        }
+        Ok "Mineways 14.03 ya instalado: $exe"
+        return
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $baseUrl = "https://erich.realtimerendering.com/minecraft/public/mineways"
+    # El ZIP minimo cambia con cada release. El segundo enlace conserva la version fijada.
+    foreach ($package in @("mineways_min.zip", "minewaysV1403.zip")) {
+        $temp = Join-Path $dir ([IO.Path]::GetRandomFileName())
+        $zip = "$temp.zip"
+        try {
+            Write-Host "Descargando Mineways ($package)..."
+            Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$package" -OutFile $zip -TimeoutSec 300
+            $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+            try {
+                $entries = @($archive.Entries | Where-Object { $_.Name -eq "Mineways.exe" })
+                if ($entries.Count -ne 1) { throw "Se esperaba un unico Mineways.exe en $package" }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $temp)
+            } finally { $archive.Dispose() }
+            if ((Get-MinewaysHash $temp) -ne $sha256) {
+                if ($package -eq "mineways_min.zip") {
+                    Write-Host "El ZIP minimo cambio. Probando el paquete de la version 14.03..."
+                    continue
+                }
+                throw "SHA-256 incorrecto para Mineways.exe en $package"
+            }
+            [IO.File]::Move($temp, $exe)
+            Ok "Mineways 14.03 instalado: $exe"
+            return
+        } finally {
+            Remove-Item -LiteralPath $zip, $temp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+if ($MinewaysOnly) {
+    Install-Mineways
+    exit 0
+}
 
 # --- uv ---
 if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
@@ -69,10 +132,9 @@ Install-AddonFromGitHub "abrasic/blendpresence" "blendpresence"
 Install-AddonFromGitHub "Moo-Ack-Productions/MCprep" "mcprep"
 Write-Host "MCP oficial: arrastra el enlace de blender.org/lab/mcp-server a Blender dos veces (repo + addon). Requiere Blender 5.1+."
 
-# --- Mineways (export mundo Minecraft -> OBJ para MCprep) ---
-if (-not (Get-ChildItem $Tools -Recurse -Filter "mineways*.exe" -ErrorAction SilentlyContinue)) {
-    Warn "Mineways no instalado: bajalo de realtimerendering.com/erich/minecraft/public/mineways/ a tools/mineways/"
-} else { Ok "Mineways presente" }
+# --- Mineways ---
+try { Install-Mineways }
+catch { Warn "Mineways fallo: $($_.Exception.Message) Reintenta con -MinewaysOnly." }
 
 # --- Stack Rust (wrong-nebula): clone + build si hay cargo ---
 $RustDir = Join-Path $Tools "rust-stack"
@@ -115,7 +177,7 @@ try {
         Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile (Join-Path $BbDir $file)
     }
     Ok "Blockbench MCP descargado a tools/blockbench/ (carga blockbench_mcp.js en File > Plugins)"
-    Write-Host "Registra en Codex: codex mcp add blockbench -- node `"$BbDir\mcp-server.js`""
+    Write-Host "Registra en Codex: codex2 mcp add blockbench -- node `"$BbDir\mcp-server.js`""
 } catch { Warn "Blockbench MCP fallo: $($_.Exception.Message)" }
 
 # --- 7-Zip portable (para .rar de mundos) ---

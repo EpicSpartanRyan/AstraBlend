@@ -35,6 +35,17 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("modelo-de-prueba", execute.call_args.args[0])
         self.assertIn("postfx/1-1-1/work/plan.md", execute.call_args.kwargs["input"])
 
+    def test_codex_profile_uses_codex2(self):
+        run = ROOT / "postfx/1-1-1"
+        args = SimpleNamespace(dry_run=False, model="6.3 astra")
+        with patch.dict(os.environ, {}, clear=False), \
+                patch.object(shutil, "which", return_value="codex2.exe") as which, \
+                patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0)) as execute:
+            agent_flow.invoke_agent(run, args)
+        which.assert_called_once_with("codex2")
+        self.assertEqual(execute.call_args.args[0][0], "codex2.exe")
+        self.assertEqual(execute.call_args.args[0][1:4], ["exec", "--sandbox", "workspace-write"])
+
     def test_tasks(self):
         config = json.loads((ROOT / ".vscode/tasks.json").read_text(encoding="utf-8"))
         tasks = config["tasks"]

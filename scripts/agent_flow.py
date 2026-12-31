@@ -97,7 +97,7 @@ def invoke_agent(run, args):
         print("Ensayo en seco. Sin agente.")
         return
     claude = args.model == "opus 5.5"
-    cli = "claude" if claude else "codex"
+    cli = "claude" if claude else "codex2"
     exe = shutil.which(cli)
     if not exe:
         raise SystemExit(f"No se encontró {cli} en PATH. Revisa el perfil de la tarea.")
