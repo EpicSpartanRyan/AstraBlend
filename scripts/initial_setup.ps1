@@ -1,7 +1,10 @@
-param([switch]$PythonOnly, [switch]$MinewaysOnly, [switch]$WithAudio)
+param([switch]$PythonOnly, [switch]$MinewaysOnly, [switch]$WithAudio,
+      [switch]$BakuOnly, [switch]$WithBlender)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-if ($PythonOnly -and $MinewaysOnly) { throw "Usa -PythonOnly o -MinewaysOnly por separado." }
+if (($PythonOnly -and $MinewaysOnly) -or ($BakuOnly -and ($PythonOnly -or $MinewaysOnly))) {
+    throw "Usa -PythonOnly, -MinewaysOnly o -BakuOnly por separado."
+}
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $Root
 $Tools = Join-Path $Root "tools"
@@ -11,7 +14,7 @@ function Warn($msg) { $script:Warnings += $msg; Write-Host "AVISO: $msg" -Foregr
 function Ok($msg) { Write-Host "OK: $msg" -ForegroundColor Green }
 
 # Evita conflictos de Get-FileHash cuando PowerShell 5.1 hereda modulos de PowerShell 7.
-function Get-MinewaysHash([string]$path) {
+function Get-ToolHash([string]$path) {
     $hasher = [Security.Cryptography.SHA256]::Create()
     $stream = [IO.File]::OpenRead($path)
     try {
@@ -22,6 +25,39 @@ function Get-MinewaysHash([string]$path) {
     }
 }
 
+function Install-Baku {
+    $dir = Join-Path $Tools "baku"
+    $exe = Join-Path $dir "bin\ba.exe"
+    $exeHash = "DE5FE9BCA20EEBF8F520F6C5902E9C458A55C89DB3B8748040D67B7D6A5291DE"
+    if (Test-Path -LiteralPath $dir) {
+        if (!(Test-Path -LiteralPath $exe) -or (Get-ToolHash $exe) -ne $exeHash) {
+            throw "Instalacion de Baku distinta o incompleta. Se conserva sin cambios: $dir"
+        }
+        Ok "Baku 0.7.5 ya instalado: $exe"
+        return
+    }
+    $package = "baku-0.7.5-windows-x64.zip"
+    $temp = Join-Path $Tools ([IO.Path]::GetRandomFileName())
+    $zip = "$temp.zip"
+    try {
+        Write-Host "Descargando Baku 0.7.5 para Windows x64..."
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/anomalyco/baku/releases/download/v0.7.5/$package" -OutFile $zip
+        if ((Get-ToolHash $zip) -ne "5BA52A8A5041D400F8104EE8016B9DFBB62CA7B00F9590CDB21AC80A3394B6B0") {
+            throw "SHA-256 incorrecto para $package"
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $temp)
+        if ((Get-ToolHash (Join-Path $temp "bin\ba.exe")) -ne $exeHash) { throw "ba.exe incorrecto" }
+        [IO.Directory]::Move($temp, $dir)
+        Ok "Baku 0.7.5 instalado: $exe"
+    } finally {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        if ((Test-Path -LiteralPath $temp) -and ((Split-Path (Resolve-Path -LiteralPath $temp).Path -Parent) -eq $Tools)) {
+            Remove-Item -LiteralPath $temp -Recurse -Force
+        }
+    }
+}
+
 function Install-Mineways {
     $dir = Join-Path $Tools "mineways"
     $exe = Join-Path $dir "Mineways.exe"
@@ -29,7 +65,7 @@ function Install-Mineways {
     $sha256 = "B8ACA1F03EA35F6C4F43FB1F45DCA6F7F377C207879A14993E4A228E3B6DFE57"
     New-Item -ItemType Directory -Force $dir | Out-Null
     if (Test-Path -LiteralPath $exe) {
-        if ((Get-MinewaysHash $exe) -ne $sha256) {
+        if ((Get-ToolHash $exe) -ne $sha256) {
             throw "El archivo existente no coincide con Mineways 14.03. Se conserva sin cambios: $exe"
         }
         Ok "Mineways 14.03 ya instalado: $exe"
@@ -51,7 +87,7 @@ function Install-Mineways {
                 if ($entries.Count -ne 1) { throw "Se esperaba un unico Mineways.exe en $package" }
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $temp)
             } finally { $archive.Dispose() }
-            if ((Get-MinewaysHash $temp) -ne $sha256) {
+            if ((Get-ToolHash $temp) -ne $sha256) {
                 if ($package -eq "mineways_min.zip") {
                     Write-Host "El ZIP minimo cambio. Probando el paquete de la version 14.03..."
                     continue
@@ -67,6 +103,10 @@ function Install-Mineways {
     }
 }
 
+if ($BakuOnly) {
+    Install-Baku
+    exit 0
+}
 if ($MinewaysOnly) {
     Install-Mineways
     exit 0
@@ -92,46 +132,50 @@ if ($LASTEXITCODE -ne 0) { throw "Fallo el plan de prueba de Nebula." }
 Ok "Entorno Python y Goal Planner de Nebula"
 if ($PythonOnly) { exit 0 }
 
-# --- Blender portable ---
-$BlenderDir = Join-Path $Tools "blender"
-$BlenderExe = Get-ChildItem $BlenderDir -Recurse -Filter "blender.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $BlenderExe) {
-    $ver = "5.1.0"; $series = "Blender5.1"
-    $url = "https://download.blender.org/release/$series/blender-$ver-windows-x64.zip"
-    $zip = Join-Path $Tools "blender.zip"
-    Write-Host "Descargando Blender portable $ver..."
-    try {
-        Invoke-WebRequest -UseBasicParsing $url -OutFile $zip
-        Expand-Archive -LiteralPath $zip -DestinationPath $BlenderDir -Force
-        Remove-Item -LiteralPath $zip
-    } catch { Warn "Blender $ver no descargo ($url). Baja el zip portable manual a tools/blender/" }
-    $BlenderExe = Get-ChildItem $BlenderDir -Recurse -Filter "blender.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-}
-if ($BlenderExe) {
-    Ok "Blender portable: $($BlenderExe.FullName)"
-    # config portable junto al exe
-    $cfg = Join-Path $BlenderExe.DirectoryName "portable"
-    New-Item -ItemType Directory -Force $cfg | Out-Null
-} else { Warn "Sin Blender portable todavia" }
+Install-Baku
 
-# --- Add-ons desde GitHub releases (best effort) ---
-function Install-AddonFromGitHub($repo, $name) {
-    try {
-        $rel = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "AstraBlend" }
-        $asset = $rel.assets | Where-Object { $_.name -match "\.zip$" } | Select-Object -First 1
-        if (-not $asset) { Warn "$name sin zip en latest release de $repo"; return }
-        $zip = Join-Path $Tools "$name.zip"
-        Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $zip
-        if ($BlenderExe) {
-            & $BlenderExe.FullName -b --python-exit-code 1 --python-expr "import bpy, sys; result = bpy.ops.preferences.addon_install(filepath=sys.argv[-1], overwrite=True); assert 'FINISHED' in result, result" -- $zip
-            if ($LASTEXITCODE -ne 0) { throw "Blender devolvio $LASTEXITCODE" }
-            Ok "Addon $name instalado"
-        } else { Warn "Addon $name descargado a tools/, instala manual en Blender" }
-    } catch { Warn "Addon $name fallo: $($_.Exception.Message)" }
+# --- Blender portable opcional para Python y complementos ---
+if ($WithBlender) {
+    $BlenderDir = Join-Path $Tools "blender"
+    $BlenderExe = Get-ChildItem $BlenderDir -Recurse -Filter "blender.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $BlenderExe) {
+        $ver = "5.1.0"; $series = "Blender5.1"
+        $url = "https://download.blender.org/release/$series/blender-$ver-windows-x64.zip"
+        $zip = Join-Path $Tools "blender.zip"
+        Write-Host "Descargando Blender portable $ver..."
+        try {
+            Invoke-WebRequest -UseBasicParsing $url -OutFile $zip
+            Expand-Archive -LiteralPath $zip -DestinationPath $BlenderDir -Force
+            Remove-Item -LiteralPath $zip
+        } catch { Warn "Blender $ver no descargo ($url). Baja el zip portable manual a tools/blender/" }
+        $BlenderExe = Get-ChildItem $BlenderDir -Recurse -Filter "blender.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    if ($BlenderExe) {
+        Ok "Blender portable: $($BlenderExe.FullName)"
+        # config portable junto al exe
+        $cfg = Join-Path $BlenderExe.DirectoryName "portable"
+        New-Item -ItemType Directory -Force $cfg | Out-Null
+    } else { Warn "Sin Blender portable todavia" }
+
+    # --- Add-ons desde GitHub releases (best effort) ---
+    function Install-AddonFromGitHub($repo, $name) {
+        try {
+            $rel = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "AstraBlend" }
+            $asset = $rel.assets | Where-Object { $_.name -match "\.zip$" } | Select-Object -First 1
+            if (-not $asset) { Warn "$name sin zip en latest release de $repo"; return }
+            $zip = Join-Path $Tools "$name.zip"
+            Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $zip
+            if ($BlenderExe) {
+                & $BlenderExe.FullName -b --python-exit-code 1 --python-expr "import bpy, sys; result = bpy.ops.preferences.addon_install(filepath=sys.argv[-1], overwrite=True); assert 'FINISHED' in result, result" -- $zip
+                if ($LASTEXITCODE -ne 0) { throw "Blender devolvio $LASTEXITCODE" }
+                Ok "Addon $name instalado"
+            } else { Warn "Addon $name descargado a tools/, instala manual en Blender" }
+        } catch { Warn "Addon $name fallo: $($_.Exception.Message)" }
+    }
+    Install-AddonFromGitHub "abrasic/blendpresence" "blendpresence"
+    Install-AddonFromGitHub "Moo-Ack-Productions/MCprep" "mcprep"
+    Write-Host "MCP oficial: arrastra el enlace de blender.org/lab/mcp-server a Blender dos veces (repo + addon). Requiere Blender 5.1+."
 }
-Install-AddonFromGitHub "abrasic/blendpresence" "blendpresence"
-Install-AddonFromGitHub "Moo-Ack-Productions/MCprep" "mcprep"
-Write-Host "MCP oficial: arrastra el enlace de blender.org/lab/mcp-server a Blender dos veces (repo + addon). Requiere Blender 5.1+."
 
 # --- Mineways ---
 try { Install-Mineways }

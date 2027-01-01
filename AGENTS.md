@@ -38,8 +38,13 @@ Eres UN solo agente. No crees subagentes ni equipos.
 ## Piso final (final work)
 - Base: la iteración aprobada. No re-animes desde cero si la iteración ya aprobó timing.
 - Aquí NO se crean modelos faltantes: eso es solo de fast iterate.
-- Construye con scripts `bpy` headless en `final_work/<iter>-<n>/work/`.
-  Usa el MCP de Blender solo para inspección/ajuste en vivo.
+- Usa Baku (`tools/baku/bin/ba.exe`) con Psychoscript y la API bpy en
+  `final_work/<iter>-<n>/work/`. Respeta el motor en `work/render_settings.json`.
+  En modo `blender` usa bpy en Python con Blender portable. Reserva el MCP de
+  Blender para inspección y ajustes en vivo.
+- En Baku abre la base importada una vez, guarda la versión refinada antes de
+  la pausa y reanúdala tras la aprobación. Cierra la sesión al terminar cada fase.
+  Usa `render.sequence` para el máster PNG de 16 bits.
 - Shaders: nodos primero; OSL donde aporte (OptiX, sin `trace()`,
   sin ruidos Cell/Simplex/Gabor, rutas de textura constantes).
 - Loop de crítico: stills vs frames de `quality_reference/`, anota las

@@ -39,7 +39,7 @@ def check_final(video, preview, options):
     """Detecta una copia literal y errores de formato sin volver a renderizar."""
     import cv2
     if preview.is_file() and filecmp.cmp(video, preview, shallow=False):
-        raise ValueError("El vídeo es idéntico al preview de Fast iterate. Falta el render de Blender.")
+        raise ValueError("El vídeo es idéntico al preview de Fast iterate. Falta el render de Cycles.")
     cap = cv2.VideoCapture(str(video))
     try:
         if not cap.isOpened():

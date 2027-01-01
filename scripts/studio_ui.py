@@ -3,10 +3,12 @@ import asyncio
 from collections import deque
 from functools import partial
 import json
+from math import ceil
 import os
 from pathlib import Path
 import shutil
 import tempfile
+from time import monotonic
 
 from nicegui import app, run, ui
 import pyzipper
@@ -16,11 +18,11 @@ from activity import parse_line
 from render_options import DEFAULT_FPS, DEFAULT_RESOLUTION, FRAME_RATES, RESOLUTIONS
 from prepare_assets_ui import DESIGN, box, button
 from studio import (Attempt, OUTPUT, PARENT, PENDING, ROOT, STAGES, ZIP, ZipProgress,
-                    extract_delivery, folders, install, movie, ready, unpack)
+                    extract_delivery, folders, install, movie, ready, render_counts, unpack)
 
 INFO = {
     "iteration": ("animation", "Anima desde el guion, el storyboard y los modelos."),
-    "final_work": ("view_in_ar", "Refina la animación en Blender y renderiza en Cycles para PostFX."),
+    "final_work": ("view_in_ar", f"Refina la animación en {os.getenv('ASTRA_FINAL_ENGINE', 'baku').capitalize()} y renderiza en Cycles para PostFX."),
     "postfx": ("tune", "Aplica color, sonido y mezcla al render aprobado."),
 }
 
@@ -47,6 +49,58 @@ def friendly_error(exc):
     if isinstance(exc, (pyzipper.BadZipFile, EOFError)):
         return "No se pudo verificar el ZIP. Conserva el original y comprueba que la descarga esté completa."
     return str(exc) or "No se pudo completar la operación."
+
+
+def render_meter(folder):
+    """Muestra el avance de la secuencia, independiente del chat y la validación del MP4."""
+    with box("render-meter"):
+        with box("render-stats"):
+            phase = ui.label("Preparando el render").props("role=status")
+            percent = ui.label()
+        bar = ui.linear_progress(show_value=False, color=None, size="10px").props(
+            'rounded indeterminate aria-label="Progreso de los fotogramas"')
+        with box("render-stats subtext"):
+            counter = ui.label("Esperando el primer fotograma")
+            clock = ui.label()
+
+    started = monotonic()
+    first = None
+    count = 0
+
+    def duration(seconds):
+        minutes, seconds = divmod(int(seconds), 60)
+        hours, minutes = divmod(minutes, 60)
+        return (f"{hours}:" if hours else "") + f"{minutes:02}:{seconds:02}"
+
+    async def update():
+        nonlocal count, first
+        result = await run.io_bound(render_counts, folder)
+        if result is None or bar.is_deleted:
+            return
+        observed, total = result
+        count = max(count, observed)
+        now = monotonic()
+        timing = f"Transcurrido {duration(now - started)}"
+        if count and first is None:
+            first = (now, count)
+            phase.set_text("Renderizando en Cycles")
+        if total:
+            done = min(count, total)
+            counter.set_text(f"{done:,} de {total:,} fotogramas")
+            percent.set_text(f"{done * 100 // total} %")
+            if done:
+                bar.props(remove="indeterminate")
+                bar.set_value(done / total)
+            if done == total:
+                phase.set_text("Fotogramas completos · Finalizando el vídeo")
+            elif first and done - first[1] >= 3 and now - first[0] >= 5:
+                remaining = (total - done) * (now - first[0]) / (done - first[1])
+                timing += f" · Restante estimado {duration(ceil(remaining))}"
+        elif count:
+            counter.set_text(f"{count:,} fotogramas guardados")
+        clock.set_text(timing)
+
+    return ui.timer(1, update)
 
 
 def page():
@@ -414,7 +468,7 @@ def page():
         clip = job.run / "stills/movimiento.mp4"
         if clip.is_file():
             with box("panel surface"):
-                ui.label("Prueba de movimiento en Blender").classes("section-name")
+                ui.label("Prueba de movimiento").classes("section-name")
                 video(clip)
         notes = job.run / "work/mejoras.md"
         if notes.is_file():
@@ -426,16 +480,27 @@ def page():
                     ui.image(path).props("fit=contain").classes("still")
                     ui.label(path.name).classes("subtext")
         summary()
-        conversation = box("conversation panel surface render-activity")
-        conversation.set_visibility(False)
+        with box("panel surface render-activity") as activity:
+            meter = box("wide")
+            conversation = box("conversation")
+        activity.set_visibility(False)
 
         async def render():
-            conversation.set_visibility(True)
-            ui.run_javascript("document.querySelector('.render-activity').scrollIntoView({block:'center'})")
+            if busy:
+                return
+            activity.set_visibility(True)
+            with meter:
+                timer = render_meter(job.run)
+            ui.run_javascript("requestAnimationFrame(() => document.querySelector('.render-activity')?.scrollIntoView({block:'center'}))")
             def launch(log):
                 log("Retomando la escena con las imágenes aprobadas")
                 return process(job, log, True)
-            await run_stage(launch, conversation, [reject, approve])
+            try:
+                await run_stage(launch, conversation, [reject, approve])
+            finally:
+                timer.cancel()
+                if not activity.is_deleted:
+                    meter.clear()
 
         with box("dialog-actions"):
             reject = button("Rechazar y archivar", partial(go, delivery, job, "Imágenes rechazadas."), "secondary")

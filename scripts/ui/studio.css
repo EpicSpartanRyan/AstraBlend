@@ -23,6 +23,13 @@
 .activity-summary { margin: 16px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .activity-summary .q-expansion-item__content { padding: 0 16px 12px; max-height: 230px; overflow: auto; }
 .render-activity { margin: 14px 0; }
+.render-activity .conversation { min-height: 0; height: min(34vh, 280px); }
+.render-meter { display: grid; gap: 10px; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
+.render-stats { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+  gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.render-stats:first-child { font-size: 16px; font-weight: 600; }
+.render-stats:first-child > :last-child, .render-meter .q-linear-progress { color: var(--accent); }
+.render-stats.subtext { margin: 0; }
 .wide, .settings > * { width: 100%; }
 .player { background: #05070c; width: 100%; max-height: 53vh; min-height: 240px; border-radius: 10px; }
 .warning { padding: 12px; background: var(--alert-bg); color: var(--alert); font-size: 14px; border-radius: 9px; }

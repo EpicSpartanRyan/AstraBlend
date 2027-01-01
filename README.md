@@ -2,7 +2,7 @@
 
 Flujo de animación en dos pisos para Windows x64 y VS Code. Las tareas 1 y 2 son
 scripts deterministas. Las tareas 3 a 5 planifican con Nebula y lanzan un único
-agente. El intercambio entre el piso rápido y Blender se hace en GLB.
+agente. El intercambio entre el piso rápido y Baku se hace en GLB.
 Consulta [AGENTS.md](AGENTS.md) para las reglas de producción y aprobación.
 
 ## Estudio de NiceGUI
@@ -27,9 +27,13 @@ El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo 
    Final work. Si está cifrado, introduce su clave. En **Final work** selecciona
    720p, 1080p, 2K (2560 × 1440) o 4K (3840 × 2160) a 24, 30 o 60 fps. Los valores
    iniciales son 1080p y 24 fps. La tarea independiente ofrece los mismos controles.
-   Blender conserva el montaje y refina las poses, las curvas, la cámara y los efectos.
+   Astra usa Baku para conservar el montaje y refinar las poses, las curvas, la cámara y los efectos.
    Revisa los stills, la prueba de movimiento y las notas de mejora cuando estén
    disponibles. **Aprobar y renderizar** continúa ese intento con la selección guardada.
+   La barra de render muestra los fotogramas guardados, el porcentaje y el tiempo
+   transcurrido. Cuando hay suficientes fotogramas, también estima el tiempo restante
+   de la secuencia. Si se desconoce el total, la barra se mantiene animada. Al llegar
+   al 100 % aún queda finalizar y verificar el MP4.
    Cycles usa AgX Very Low Contrast y PNG de 16 bits como base plana. El grading,
    las LUT opcionales y el sonido de la pieza corresponden a PostFX.
 5. Al terminar, revisa el MP4 con los controles del reproductor y escribe dos veces
@@ -84,9 +88,12 @@ la tarea termina con error. Después intenta preparar las herramientas en
 
 - Compila Sculta, Hullyeah, BoneDry y Jolteon en `tools/rust-stack/`.
   El lanzador de tareas añade los directorios `target/release` al PATH del proceso.
-- Descarga Blender portable e intenta instalar BlendPresence y MCprep.
-  Activa los complementos que necesites en Blender. Para inspección en vivo
-  sigue la [instalación del MCP de Blender](https://www.blender.org/lab/mcp-server/).
+- Instala [Baku 0.7.5](https://github.com/anomalyco/baku/releases/tag/v0.7.5)
+  desde el ZIP de Windows x64, verifica SHA-256 y deja la CLI en
+  `tools/baku/bin/ba.exe`. Para instalar únicamente Baku ejecuta
+  `.\scripts\initial_setup.ps1 -BakuOnly`. No requiere compilar ni clonar Baku.
+- Para añadir Blender portable, BlendPresence y MCprep al setup general, usa
+  `-WithBlender`. Las instalaciones anteriores se conservan.
 - Instala [Mineways](https://www.realtimerendering.com/erich/minecraft/public/mineways/)
   14.03 para Windows x64 en `tools/mineways/Mineways.exe`. Comprueba el SHA-256
   del ejecutable antes de instalarlo y conserva las instalaciones existentes.
@@ -168,6 +175,27 @@ Puedes abrir la misma ventana desde PowerShell con
 importación sin interfaz usa `scripts/prepare_assets.py` con `--script`,
 `--storyboard` y `--assets`. Los argumentos `--composition` y `--quality` son opcionales.
 
+## Baku y compatibilidad con Blender
+
+[Baku](https://github.com/anomalyco/baku) incluye Blender 5.3 sin interfaz.
+Usa la API bpy desde Psychoscript (JavaScript). Para la interfaz gráfica,
+scripts Python como `build_scene.py` o complementos Python, conserva Blender
+portable en `tools/blender/`. Puedes elegirlo para una corrida desde PowerShell.
+
+```powershell
+.\scripts\run_python.ps1 scripts/final_work.py --iteration 1 --engine blender
+```
+
+Sustituye `1` por una iteración aprobada. Para cambiar el valor predeterminado
+del estudio, define `$env:ASTRA_FINAL_ENGINE = "blender"` antes de iniciarlo.
+Usa `"baku"` para volver. El motor queda guardado en `work/render_settings.json`
+para la segunda fase. Los intentos anteriores sin ese campo usan Blender.
+
+Cada fase de Baku recibe una sesión independiente, con los sockets en
+`%TEMP%\AstraBlend\ba` para evitar rutas largas en Windows. Los scripts y las
+escenas se guardan en `work/`. La CLI está en el PATH del agente durante
+Final work. Para comprobar la instalación usa `.\tools\baku\bin\ba.exe --version`.
+
 ## Producción
 
 Ejecuta las tareas desde **Terminal → Run Task** en este orden.
@@ -183,9 +211,11 @@ Ejecuta las tareas desde **Terminal → Run Task** en este orden.
    `preview.mp4` y `notes.md` en `publish/`. Revisa composición y timing
    en el preview real antes de elegir la iteración para la tarea 4.
 4. **Final work** pide el número aprobado, por ejemplo `1`, y comprueba las
-   tres entregas. Prepara las plantillas de Blender en `work/`. Astra compara
-   stills pequeños con las referencias, espera aprobación, congela la escena
-   y renderiza en Cycles a `render/`.
+   tres entregas. Baku importa el GLB a los fps elegidos y aplica `work/build_scene.js`
+   para preparar `work/base.blend`. Si hay varios GLB, Astra identifica el principal
+   a partir de las notas. Astra compara stills pequeños con las referencias y
+   guarda `work/refinada.blend`. Tras la aprobación congela `work/freeze.blend`
+   y usa `render.sequence` en Cycles para los PNG de 16 bits en `render/`.
 5. **PostFX** pide el identificador del final aprobado, por ejemplo `1-1`.
    Comprueba que haya render. Astra compara color antes/después en `frames/`,
    genera audio en `audio/` y mezcla por script para entregar el MP4 en `export/`.

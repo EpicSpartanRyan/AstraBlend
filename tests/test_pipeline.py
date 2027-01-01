@@ -17,6 +17,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PipelineTest(unittest.TestCase):
+    def test_baku_sessions_are_private_to_each_phase(self):
+        args = SimpleNamespace(dry_run=False, model="6.3 astra", engine="baku")
+        with patch.object(agent_flow, "resolve_cli", return_value=("codex.exe", {"CODEX_HOME": "perfil"})), \
+                patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0)) as execute:
+            for _ in range(2):
+                agent_flow.invoke_agent(ROOT / "final_work/1-1", args)
+        first, second = [call.kwargs["env"] for call in execute.call_args_list]
+        self.assertNotEqual(first["BAKU_SESSION"], second["BAKU_SESSION"])
+        self.assertEqual(first["CODEX_HOME"], "perfil")
+        self.assertEqual(first["PATH"].split(os.pathsep)[0], str(ROOT / "tools/baku/bin"))
+        self.assertIn(second["BAKU_SESSION"], execute.call_args.kwargs["input"])
+
     def test_nebula_rejects_cycle(self):
         with patch.dict(agent_flow.STAGES, {"historia": ("Astra", ("storyboard",), "")}):
             with self.assertRaisesRegex(ValueError, "dependency cycle"):
@@ -116,6 +128,7 @@ class PipelineTest(unittest.TestCase):
                         arg = inputs[arg[8:-1]]
                     args.append(arg.replace("${workspaceFolder}", str(project)))
                 env = {**os.environ, "ASTRA_NO_CODEX": "1"}
+                env.pop("ASTRA_FINAL_ENGINE", None)
                 result = subprocess.run([*args, *extra], cwd=temp, env=env, capture_output=True)
                 output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
                 self.assertEqual(result.returncode != 0, expect_error, output)
@@ -140,11 +153,18 @@ class PipelineTest(unittest.TestCase):
                 self.assertIn(folder + "/work/plan.md", (project / folder / "brief.md").read_text("utf-8"))
             self.assertTrue((project / "iteration/1/stills/storyboard_contact_sheet.jpg").is_file())
             self.assertTrue((project / "final_work/1-1/work/build_scene.py").is_file())
+            self.assertTrue((project / "final_work/1-1/work/build_scene.js").is_file())
+            plan = (project / "final_work/1-1/work/plan.md").read_text("utf-8")
+            self.assertIn("**stills** (Baku)", plan)
+            self.assertIn("**final** (Baku)", plan)
+            self.assertFalse((project / "final_work/1-1/work/base.blend").exists())
             default = json.loads((project / "final_work/1-1/work/render_settings.json").read_text("utf-8"))
             self.assertEqual((default["width"], default["height"], default["fps"]), (1920, 1080, 24))
             inputs.update(finalResolution="4K", finalFPS="30")
-            run(4)
+            run(4, "--engine", "blender")
             custom = json.loads((project / "final_work/1-2/work/render_settings.json").read_text("utf-8"))
+            self.assertEqual(custom["engine"], "blender")
+            self.assertIn("**final** (Blender)", (project / "final_work/1-2/work/plan.md").read_text("utf-8"))
             self.assertEqual((custom["width"], custom["height"], custom["fps"]), (3840, 2160, 30))
             self.assertEqual(custom["look"], "AgX - Very Low Contrast")
             self.assertTrue((project / "final_work/1-2/work/plan.md").is_file())

@@ -1,7 +1,7 @@
 [project]
 name = "astrablend"
 version = "0.4.0"
-description = "Two-floor animation pipeline: Rust fast iterate + Blender final"
+description = "Two-floor animation pipeline: Rust fast iterate + Baku/Cycles final"
 requires-python = ">=3.11"
 dependencies = [
     "wrong-planner @ git+https://github.com/wrong-nebula/planner.git@f167f36f7fb47bd607c7d8f870a0a46c51f51986",

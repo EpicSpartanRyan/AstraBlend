@@ -44,6 +44,40 @@ def movie(stage, run):
     return next(path.parent.rglob("*.mp4"), path)
 
 
+def render_counts(run):
+    """Cuenta fotogramas únicos, incluso mientras Baku publica la secuencia."""
+    try:
+        settings = json.loads((run / "work/render_settings.json").read_text("utf-8"))
+        total = settings.get("frames")
+    except (OSError, ValueError, AttributeError):
+        total = None
+    if type(total) is not int or total <= 0:
+        total = None
+
+    # Baku escribe en .ba-render-*/frames antes de mover los PNG al destino.
+    # Un índice puede verse en ambos directorios durante la misma consulta.
+    frames = set()
+    pending = [run / "render"]
+    while pending:
+        folder = pending.pop()
+        try:
+            if folder.is_symlink() or folder.is_junction():
+                continue
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(Path(entry.path))
+                    elif match := re.fullmatch(r"(?:frame_?)?(-?\d{1,10})\.(?:png|exr)", entry.name, re.I):
+                        try:
+                            if entry.is_file(follow_symlinks=False) and entry.stat().st_size:
+                                frames.add(int(match[1]))
+                        except OSError:
+                            continue  # El archivo se movió durante la consulta.
+        except OSError:
+            continue
+    return len(frames), total
+
+
 def ready(stage, path):
     if (path / PENDING).exists() or (path / "incompleto").exists():
         return False

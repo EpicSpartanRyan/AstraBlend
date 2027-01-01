@@ -43,6 +43,36 @@ class StudioTest(unittest.TestCase):
         fixture(self.root)
         self.enterContext(patch.multiple(studio, ROOT=self.root, CACHE=self.root / "temp"))
         self.enterContext(patch.dict(os.environ, ASTRA_NO_CODEX="1"))
+        os.environ.pop("ASTRA_FINAL_ENGINE", None)
+
+    def test_render_progress_during_baku_publication(self):
+        run = self.root / "final_work/1-1"
+        (run / "work").mkdir(parents=True)
+        settings = run / "work/render_settings.json"
+        settings.write_text('{"frames": 4}', "utf-8")
+        self.assertEqual(studio.render_counts(run), (0, 4))
+        output = run / "render/frames"
+        staging = output / ".ba-render-test/frames"
+        staging.mkdir(parents=True)
+        for name in ("frame_0000.png", "frame_0002.png", "preview.png", "frame_0003.png.tmp"):
+            (staging / name).write_bytes(b"data")
+        (output / "frame_0000.png").write_bytes(b"data")
+        (output / "frame_0001.png").touch()
+        (run / "render/final.mp4").write_bytes(b"video")
+        self.assertEqual(studio.render_counts(run), (2, 4))
+        (staging / "frame_0002.png").rename(output / "frame_0002.png")
+        (output / "frame_0001.png").write_bytes(b"data")
+        (output / "frame_0003.png").write_bytes(b"data")
+        self.assertEqual(studio.render_counts(run), (4, 4))
+
+    def test_render_without_known_frame_count(self):
+        (self.root / "render").mkdir()
+        (self.root / "render/0001.png").write_bytes(b"data")
+        self.assertEqual(studio.render_counts(self.root), (1, None))
+        (self.root / "work").mkdir()
+        for value in ("{", "{}", '{"frames": null}', '{"frames": 0}'):
+            (self.root / "work/render_settings.json").write_text(value, "utf-8")
+            self.assertEqual(studio.render_counts(self.root), (1, None))
 
     def iteration(self):
         job = Attempt.create("iteration", "6.3 astra", "Fondo azul.")
@@ -88,8 +118,9 @@ class StudioTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "imágenes"):
             final.start(lambda _: None)
         self.assertTrue((final.run / "work/build_scene.py").exists())
+        self.assertTrue((final.run / "work/build_scene.js").exists())
         profile = json.loads((final.run / "work/render_settings.json").read_text("utf-8"))
-        self.assertEqual(profile, final.render)
+        self.assertEqual(profile, {**final.render, "engine": "baku"})
         self.assertEqual((profile["width"], profile["height"], profile["fps"]), (2560, 1440, 60))
         self.assertIn("2560 × 1440", (final.run / "work/plan.md").read_text("utf-8"))
         (final.run / "render/final.mp4").write_bytes(b"render")

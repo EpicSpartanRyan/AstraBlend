@@ -5,14 +5,19 @@ import subprocess
 from contextlib import closing
 from pathlib import Path
 
+if __package__:
+    from .baku_scene import session_env
+else:
+    from baku_scene import session_env
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = {
     "historia": ("Astra", (), "Extraer del guion los beats, personajes y duración."),
     "storyboard": ("Astra", ("historia",), "Cruzar viñetas y beats. Fijar encuadres, timing y efectos."),
     "modelos": ("Blockbench", ("storyboard",), "Inventariar assets y crear solo los GLB faltantes."),
     "iteracion": ("Rust", ("modelos",), "Animar, limpiar y publicar GLB, preview y notas. Esperar aprobación."),
-    "stills": ("Blender", ("iteracion",), "Refinar animación, cámara y efectos del GLB en Blender. Revisar el movimiento y corregir stills pequeños."),
-    "final": ("Blender", ("stills",), "Tras aprobar stills, congelar la escena refinada y renderizar en Cycles con color plano y el formato elegido."),
+    "stills": ("Baku", ("iteracion",), "Refinar animación, cámara y efectos del GLB. Revisar el movimiento y corregir stills pequeños."),
+    "final": ("Baku", ("stills",), "Tras aprobar stills, congelar la escena refinada y renderizar en Cycles con color plano y el formato elegido."),
     "color": ("Python", ("final",), "Evaluar la hoja antes/después y aplicar el grade al render aprobado."),
     "audio": ("Python", ("final",), "Generar y sincronizar audio local con la imagen aprobada."),
     "postfx": ("Python", ("color", "audio"), "Mezclar y verificar vídeo y audio del MP4 exportado."),
@@ -22,12 +27,12 @@ STAGES = {
 class StageRegistry:
     """Nebula resuelve pasos de Astra. Los binarios se usan solo en la ejecución."""
     def resolve(self, engine):
-        if engine not in {"Astra", "Blockbench", "Rust", "Blender", "Python"}:
+        if engine not in {"Astra", "Blockbench", "Rust", "Baku", "Blender", "Python"}:
             raise ValueError(f"Herramienta desconocida: {engine}")
         return engine
 
 
-def resolve_plan(goal, work):
+def resolve_plan(goal, work, final_engine="Baku"):
     try:
         from planner import Operations
     except ImportError as exc:
@@ -39,6 +44,8 @@ def resolve_plan(goal, work):
         planner.registry = StageRegistry()
         definitions, _, _ = planner.product_state
         for name, (engine, needs, _) in STAGES.items():
+            if name in {"stills", "final"}:
+                engine = final_engine
             definitions[name] = {"engine": engine, "script": " ".join("${" + dep + "}" for dep in needs)}
         result = planner.execute_request("achieve", {"goals": [goal], "plan_only": True})
         return result["plan"]
@@ -87,7 +94,7 @@ def write_plan(run, goal, args, brief, previous=None):
             "postfx": "Entrega export/final.mp4 en H.264 con audio AAC.\n",
         }[goal]
     progress("Organizando los pasos de la etapa con Nebula")
-    plan = resolve_plan(goal, run / "work")
+    plan = resolve_plan(goal, run / "work", getattr(args, "engine", "baku").capitalize())
     path = run / "work" / "plan.md"
     relative = run.relative_to(ROOT).as_posix()
     lines = [f"# Nebula · {relative}", "", f"Objetivo de esta corrida **{goal}**",
@@ -162,13 +169,17 @@ def invoke_agent(run, args):
               "Ejecuta solo los pasos activos de esta corrida en el orden del plan. "
               "Respeta las aprobaciones. Un solo agente, sin subagentes.")
     if run.parent.name == "final_work":
-        prompt += (" Refina la animación en Blender conservando el montaje aprobado. "
+        if args.engine == "baku":
+            env = {**(env or os.environ), **session_env()}
+            env["PATH"] = str(ROOT / "tools/baku/bin") + os.pathsep + env.get("PATH", "")
+            prompt += f" Usa ba --session {env['BAKU_SESSION']} con el BAKU_RUNTIME_DIR heredado."
+        prompt += (f" Refina la animación en {args.engine.capitalize()} conservando el montaje aprobado. "
                    "Aplica work/render_settings.json desde la importación y reserva el grading para PostFX.")
     if studio:
         from activity import INSTRUCTIONS
         prompt += INSTRUCTIONS
         progress(f"Iniciando el agente con el perfil {args.model}")
-    launcher = f"{exe} · CODEX_HOME={env['CODEX_HOME']}" if env else exe
+    launcher = f"{exe} · CODEX_HOME={env['CODEX_HOME']}" if env and not claude and env.get("CODEX_HOME") else exe
     print(f"Perfil {args.model} con {launcher} ({model or 'modelo configurado en el CLI'})", flush=True)
     result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=ROOT, env=env)
     if result.returncode:
