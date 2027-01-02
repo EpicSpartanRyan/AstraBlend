@@ -15,10 +15,11 @@ import pyzipper
 
 import prepare_assets_ui as assets
 from activity import parse_line
+from render_control import RenderControl
 from render_options import DEFAULT_FPS, DEFAULT_RESOLUTION, FRAME_RATES, RESOLUTIONS
 from prepare_assets_ui import DESIGN, box, button
-from studio import (Attempt, OUTPUT, PARENT, PENDING, ROOT, STAGES, ZIP, ZipProgress,
-                    extract_delivery, folders, install, movie, ready, render_counts, unpack)
+from studio import (Attempt, BACKED_UP, OUTPUT, PARENT, PENDING, ROOT, STAGES, ZIP, ZipProgress,
+                    backup_pending, extract_delivery, folders, install, movie, ready, render_counts, unpack)
 
 INFO = {
     "iteration": ("animation", "Anima desde el guion, el storyboard y los modelos."),
@@ -51,8 +52,18 @@ def friendly_error(exc):
     return str(exc) or "No se pudo completar la operación."
 
 
-def render_meter(folder):
+def render_meter(folder, control):
     """Muestra el avance de la secuencia, independiente del chat y la validación del MP4."""
+    def cancel():
+        try:
+            if control.cancel():
+                phase.set_text("Cancelando el render…")
+                stop.disable()
+            else:
+                stop.set_visibility(False)
+        except OSError as exc:
+            ui.notify(f"No se pudo cancelar el render. {exc}", type="negative")
+
     with box("render-meter"):
         with box("render-stats"):
             phase = ui.label("Preparando el render").props("role=status")
@@ -61,7 +72,9 @@ def render_meter(folder):
             'rounded indeterminate aria-label="Progreso de los fotogramas"')
         with box("render-stats subtext"):
             counter = ui.label("Esperando el primer fotograma")
-            clock = ui.label()
+            with box("render-time"):
+                clock = ui.label()
+                stop = button("Cancelar render", cancel, "secondary cancel-render", "stop_circle")
 
     started = monotonic()
     first = None
@@ -77,6 +90,10 @@ def render_meter(folder):
         result = await run.io_bound(render_counts, folder)
         if result is None or bar.is_deleted:
             return
+        if control.cancelled:
+            return
+        if control.finished:
+            stop.set_visibility(False)
         observed, total = result
         count = max(count, observed)
         now = monotonic()
@@ -233,7 +250,7 @@ def page():
             with box("panel pending"):
                 for folder in pending:
                     item("lock_open", f"{STAGES[folder.parent.name]} · {folder.name}",
-                         "Hay trabajo temporal pendiente de revisión o cifrado.", "Revisar", partial(recover, folder))
+                         "Puedes revisarlo o iniciar otro intento. El anterior se guardará en backups/.", "Revisar", partial(recover, folder))
         with box("panel"):
             item("download", "01   Instalación", "Entorno, herramientas 3D y dependencias de audio local.",
                  "Instalar todo", setup)
@@ -319,10 +336,6 @@ def page():
 
     def chat(stage):
         updates.clear()
-        if any((p / PENDING).exists() for name in STAGES for p in folders(name)):
-            ui.notify("Antes de iniciar otro intento, revisa y cifra el trabajo pendiente.", type="warning")
-            home()
-            return
         previous = PARENT[stage]
         title(STAGES[stage], INFO[stage][1])
         messages = []
@@ -393,7 +406,7 @@ def page():
                         unlock.set_value("")
                     def launch(log):
                         log(f"Abriendo la entrega aprobada {parent}" if parent else "Preparando una copia limpia de los recursos")
-                        job = Attempt.create(stage, model, details, parent, password, **options)
+                        job = Attempt.create(stage, model, details, parent, password, report=log, **options)
                         return process(job, log)
                     controls = [prompt, profile, start_button]
                     if previous:
@@ -411,7 +424,7 @@ def page():
                 start_button = button("Empezar", start, "primary", "play_arrow")
                 info = ui.label("Sin indicaciones se utilizará el plan de Nebula.").classes("subtext")
 
-    def process(job, log, approved=False):
+    def process(job, log, approved=False, **options):
         tail = deque(maxlen=8)
 
         def report(line):
@@ -422,7 +435,7 @@ def page():
                 tail.append(detail)
 
         try:
-            job.start(report, approved)
+            job.start(report, approved, **options)
             return job, ""
         except Exception as exc:
             return job, str(exc) + "\n" + "\n".join(tail)[-1600:]
@@ -442,7 +455,7 @@ def page():
                 return
             if not job.workspace.is_dir():
                 raise ValueError("No se encuentra la carpeta temporal.")
-            if job.phase in {"ejecutando", "render"} and (job.workspace / ".completado").exists():
+            if job.phase in {"ejecutando", "corrigiendo", "render"} and (job.workspace / ".completado").exists():
                 await perform(job.assess, "Verificando entrega…", lambda _: completed((job, "")))
             else:
                 completed((job, ""))
@@ -460,8 +473,10 @@ def page():
                               lambda _: go(home), metered=True)
             button("Verificar y terminar", retry, "primary", "lock")
 
-    def review(job, _):
+    def review(job, message):
         title("Revisar imágenes", f"Final work · {job.number} · Comprueba poses, movimiento, luz y encuadres.")
+        if message:
+            ui.label(message).classes("error-box diagnostic")
         if job.render:
             ui.label(f"Salida de Cycles · {job.render['width']} × {job.render['height']} · "
                      f"{job.render['fps']} fps · Color plano para PostFX").classes("section-header")
@@ -480,31 +495,56 @@ def page():
                     ui.image(path).props("fit=contain").classes("still")
                     ui.label(path.name).classes("subtext")
         summary()
+        with box("panel surface review-feedback"):
+            correction = ui.textarea(
+                label="Corrección para el agente",
+                placeholder="Ej. Suaviza el giro de cámara del segundo 4 y conserva la iluminación.",
+            ).props("outlined rows=2").classes("wide")
+            with box("review-options"):
+                ui.label("Recibirás nuevas imágenes para revisar antes del render.").classes("subtext")
+                async def request_changes():
+                    await proceed(False)
+                send = button("Enviar corrección", request_changes, "secondary", "send")
         with box("panel surface render-activity") as activity:
             meter = box("wide")
             conversation = box("conversation")
         activity.set_visibility(False)
 
-        async def render():
+        async def proceed(approved):
             if busy:
                 return
+            text = (correction.value or "").strip()
+            if not approved and not text:
+                ui.notify("Escribe una corrección antes de enviarla.", type="warning")
+                correction.run_method("focus")
+                return
             activity.set_visibility(True)
-            with meter:
-                timer = render_meter(job.run)
+            timer = None
+            if approved:
+                control = RenderControl()
+                with meter:
+                    timer = render_meter(job.run, control)
             ui.run_javascript("requestAnimationFrame(() => document.querySelector('.render-activity')?.scrollIntoView({block:'center'}))")
             def launch(log):
+                if not approved:
+                    log("Preparando la corrección solicitada")
+                    return process(job, log, correction=text)
                 log("Retomando la escena con las imágenes aprobadas")
-                return process(job, log, True)
+                return process(job, log, True, control=control)
             try:
-                await run_stage(launch, conversation, [reject, approve])
+                await run_stage(launch, conversation, [reject, approve, send, correction])
+                if approved and control.cancelled and job.phase == "stills":
+                    with main:
+                        ui.notify("Render cancelado. Puedes corregir o volver a renderizar.")
             finally:
-                timer.cancel()
+                if timer:
+                    timer.cancel()
                 if not activity.is_deleted:
                     meter.clear()
 
         with box("dialog-actions"):
             reject = button("Rechazar y archivar", partial(go, delivery, job, "Imágenes rechazadas."), "secondary")
-            approve = button("Aprobar y renderizar", render, "primary", "check")
+            approve = button("Aprobar y renderizar", partial(proceed, True), "primary", "check")
 
     def video(path):
         ui.video(path, controls=True).classes("player").props("playsinline preload=metadata")
@@ -556,6 +596,20 @@ def page():
                 button("Cifrar y guardar", seal, "primary", "lock")
         summary()
 
+    async def restore_backup(folder):
+        nonlocal busy
+        if busy:
+            return
+        busy = True
+        try:
+            await run.io_bound(Attempt.restore, folder)
+        except Exception as exc:
+            error(exc)
+            return
+        finally:
+            busy = False
+        await recover(folder)
+
     def history():
         title("Entregas", "Para descomprimir un ZIP cifrado, pulsa Extraer ZIP e introduce tu contraseña aquí.")
         found = False
@@ -575,6 +629,16 @@ def page():
                          partial(go, extract, folder) if encrypted else None)
         if not found:
             ui.label("Aquí aparecerán tus vídeos terminados.").classes("subtext")
+        backups = [p for stage in STAGES for p in folders(stage) if (p / BACKED_UP).is_file()]
+        if backups:
+            with box("section-header refs"):
+                ui.label("Respaldos sin cifrar").classes("section-name")
+                button("Abrir backups", lambda: os.startfile(ROOT / "backups"), "secondary", "folder_open")
+            for folder in backups:
+                stage = folder.parent.name
+                with box("panel pending"):
+                    item("restore", f"{STAGES[stage]} · {folder.name}", f"backups/{stage}/{folder.name}",
+                         "Restaurar", partial(restore_backup, folder))
 
     def extract(folder):
         title("Extraer ZIP", f"{STAGES[folder.parent.name]} · {folder.name} · {assets.format_size((folder / ZIP).stat().st_size)}")
@@ -651,6 +715,7 @@ def page():
 
 
 if __name__ == "__main__":
+    backup_pending(interrupted_only=True)
     app.native.window_args.update(min_size=(760, 600), background_color="#0e1118")
     ui.run(page, title="AstraBlend · Estudio", native=True, window_size=(1100, 790),
            host="127.0.0.1", language="es", dark=True, reload=False, tailwind=False)

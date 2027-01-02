@@ -26,6 +26,7 @@ OUTPUT = {"iteration": "publish/preview.mp4", "final_work": "render/final.mp4",
 CACHE = Path(os.getenv("LOCALAPPDATA") or tempfile.gettempdir()) / "AstraBlend" / "sesiones"
 ZIP = "entrega.zip"
 PENDING = "pendiente.json"
+BACKED_UP = "respaldo.json"
 
 
 def valid_id(stage, number):
@@ -79,7 +80,7 @@ def render_counts(run):
 
 
 def ready(stage, path):
-    if (path / PENDING).exists() or (path / "incompleto").exists():
+    if any((path / marker).exists() for marker in (PENDING, BACKED_UP, "incompleto")):
         return False
     if (path / ZIP).is_file():
         return True
@@ -241,24 +242,46 @@ def prepare_inputs(target, stage):
     (target / "manifest.json").write_text(json.dumps({"files": selected}, ensure_ascii=False), "utf-8")
 
 
-def execute(command, cwd, log):
+def execute(command, cwd, log, control=None):
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
     bins = [Path(sys.executable).parent]
     bins.extend(ROOT / "tools/rust-stack" / repo / "target/release"
                 for repo in ("sculta", "bonedry", "hullyeah", "jolteon"))
     env["PATH"] = os.pathsep.join([*(str(p) for p in bins), env.get("PATH", "")])
+    if control:
+        env["ASTRA_RENDER_GATE"] = "1"
     with subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          stdin=subprocess.DEVNULL, text=True, errors="replace", encoding="utf-8",
+                          stdin=subprocess.PIPE if control else subprocess.DEVNULL,
+                          text=True, errors="replace", encoding="utf-8",
                           env=env, creationflags=subprocess.CREATE_NO_WINDOW) as process:
+        if control:
+            control.attach(process)
         for line in process.stdout:
             log(line.rstrip())
-        if process.wait():
+        if process.wait() and not (control and control.cancelled):
             raise RuntimeError(f"El proceso terminó con código {process.returncode}. Revisa el registro.")
 
 
 def install(log):
     execute(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
              str(ROOT / "scripts/initial_setup.ps1"), "-WithAudio"], ROOT, log)
+
+
+def backup_pending(*, interrupted_only=False, report=print):
+    """Aparta copias inactivas sin condicionar la creación de un intento nuevo."""
+    for stage in STAGES:
+        for folder in folders(stage):
+            if not (folder / PENDING).is_file() or (folder / ZIP).exists():
+                continue
+            try:
+                job = Attempt.recover(folder)
+                if interrupted_only and (job.phase not in {"ejecutando", "corrigiendo", "render"}
+                                         or (job.workspace / ".completado").exists()):
+                    continue
+                if job.backup():
+                    report(f"Respaldo guardado en backups/{stage}/{folder.name}")
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                report(f"No se pudo respaldar {stage}/{folder.name}. Se conserva el intento. {exc}")
 
 
 def discard(workspace):
@@ -289,11 +312,73 @@ class Attempt:
         self.phase = phase
 
     @classmethod
-    def recover(cls, folder):
-        data = json.loads((folder / PENDING).read_text("utf-8"))
+    def recover(cls, folder, *, backed_up=False):
+        marker = BACKED_UP if backed_up else PENDING
+        data = json.loads((folder / marker).read_text("utf-8"))
         if not re.fullmatch("[a-f0-9]{32}", data["token"]):
             raise ValueError("Sesión no válida.")
         return cls(folder, **data)
+
+    def _backup_path(self):
+        root = ROOT.resolve()
+        dest = root / "backups" / self.stage / self.number
+        if (self.stage not in STAGES or not valid_id(self.stage, self.number)
+                or self.folder.resolve() != root / self.stage / self.number
+                or dest.resolve() != dest
+                or self.workspace.resolve() != CACHE.resolve() / self.workspace.name):
+            raise ValueError("Ruta de respaldo no válida.")
+        return dest
+
+    def backup(self):
+        dest = self._backup_path()
+        if (self.folder / ZIP).exists() or self.worker_active():
+            return False
+        if dest.exists() or (self.folder / BACKED_UP).exists():
+            raise FileExistsError("Ya hay un respaldo con ese número.")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tools = self.workspace / "tools"
+        linked = tools.is_junction()
+        if linked:
+            if tools.resolve() != (ROOT / "tools").resolve():
+                raise ValueError("La unión de herramientas no pertenece al estudio.")
+            tools.rmdir()  # No llevar la unión ni los binarios a backups.
+        try:
+            self.workspace.rename(dest)
+            try:
+                # El marcador reserva el número original para evitar su reutilización.
+                (self.folder / PENDING).rename(self.folder / BACKED_UP)
+            except OSError:
+                dest.rename(self.workspace)
+                raise
+        except OSError:
+            if linked and self.workspace.is_dir():
+                import _winapi
+                _winapi.CreateJunction(str(ROOT / "tools"), str(tools))
+            raise
+        return True
+
+    @classmethod
+    def restore(cls, folder):
+        job = cls.recover(folder, backed_up=True)
+        source = job._backup_path()
+        if job.workspace.exists() or (folder / PENDING).exists() or (folder / ZIP).exists():
+            raise FileExistsError("El intento ya tiene una sesión o entrega.")
+        CACHE.mkdir(parents=True, exist_ok=True)
+        source.rename(job.workspace)
+        tools = job.workspace / "tools"
+        linked = False
+        try:
+            if (ROOT / "tools").is_dir():
+                import _winapi
+                _winapi.CreateJunction(str(ROOT / "tools"), str(tools))
+                linked = True
+            (folder / BACKED_UP).rename(folder / PENDING)
+        except OSError:
+            if linked:
+                tools.rmdir()
+            job.workspace.rename(source)
+            raise
+        return job
 
     def save(self, phase):
         self.phase = phase
@@ -306,7 +391,7 @@ class Attempt:
 
     @classmethod
     def create(cls, stage, model, details="", parent="", password="", *,
-               resolution=DEFAULT_RESOLUTION, fps=DEFAULT_FPS):
+               resolution=DEFAULT_RESOLUTION, fps=DEFAULT_FPS, report=print):
         previous = PARENT[stage]
         render = render_options(resolution, fps) if stage == "final_work" else None
         if previous and not valid_id(previous, parent):
@@ -319,6 +404,7 @@ class Attempt:
                 import_parent(previous, parent, password, space)
             prepare_inputs(space, stage)
             (space / "instrucciones.txt").write_text(details, "utf-8")
+            backup_pending(report=report)
             base = ROOT / stage
             base.mkdir(exist_ok=True)
             last = max((int(p.name.split("-")[-1]) for p in folders(stage)
@@ -336,13 +422,77 @@ class Attempt:
         return sorted(p for p in (self.run / "stills").glob("*")
                       if p.suffix.lower() in {".jpg", ".jpeg", ".png"} and p.is_file())
 
-    def start(self, log, approved=False):
-        if approved and (self.phase != "stills" or not self.stills()):
+    def _history(self, category):
+        parent = self.run / category
+        parent.mkdir(exist_ok=True)
+        number = 1 + max((int(p.name) for p in parent.iterdir() if p.name.isdecimal()), default=0)
+        path = parent / str(number)
+        path.mkdir()
+        return path
+
+    def _correct(self, log, command, text):
+        from activity import PREFIX
+        if not text.strip():
+            raise ValueError("Escribe una corrección antes de enviarla.")
+        log(PREFIX + "Conservando la versión anterior")
+        previous = self._history("revisiones")
+        work = self.run / "work"
+        stills = self.run / "stills"
+        shutil.copytree(work, previous / "work")
+        shutil.copy2(self.run / "brief.md", previous)
+        stills.rename(previous / "stills")
+        try:
+            stills.mkdir()
+            refs = previous / "stills/quality_frames"
+            if refs.is_dir():
+                shutil.copytree(refs, stills / "quality_frames")
+            request = (f"## Corrección {previous.name} solicitada en el estudio\n\n{text.strip()}\n\n"
+                       f"Versión anterior de solo lectura en revisiones/{previous.name}/. "
+                       "Vuelve a presentar los stills para aprobación antes del render.")
+            (work / "correccion.md").write_text(request, "utf-8")
+            self.save("corrigiendo")
+            execute(command, self.workspace, log)
+            self.assess(log)
+        except Exception:
+            # No presentar stills parciales ni perder la versión que se estaba revisando.
+            failed = previous / "fallido"
+            failed.mkdir()
+            for name in ("work", "brief.md", "stills", "render"):
+                current = self.run / name
+                if current.exists():
+                    current.rename(failed / name)
+                if (previous / name).exists():
+                    (previous / name).rename(current)
+            (self.run / "render").mkdir(exist_ok=True)
+            self.save("stills")
+            raise
+
+    def _cancelled(self, log):
+        from activity import PREFIX
+        previous = self._history("cancelados")
+        for name in ("render", "work/freeze.blend"):
+            source = self.run / name
+            if source.exists():
+                source.rename(previous / source.name)
+        (self.run / "render").mkdir()
+        self.save("stills")
+        log(PREFIX + "Render cancelado. Se conservaron las imágenes de revisión.")
+
+    def start(self, log, approved=False, *, correction=None, control=None):
+        if approved and correction is not None:
+            raise ValueError("Corrige o aprueba las imágenes por separado.")
+        review = approved or correction is not None
+        if review and (self.stage != "final_work" or self.phase != "stills" or not self.stills()):
             raise ValueError("No hay imágenes pendientes de aprobación.")
-        if not approved and self.phase != "nuevo":
+        if not review and self.phase != "nuevo":
             raise ValueError("Crea otro intento para volver a ejecutar la etapa.")
-        mode = "approved" if approved else self.stage
-        command = [sys.executable, "scripts/studio_worker.py", mode, self.number, "--model", self.model]
+        mode = "approved" if approved else "correct" if review else self.stage
+        worker = ROOT / "scripts/studio_worker.py" if review else "scripts/studio_worker.py"
+        command = [sys.executable, str(worker), mode, self.number, "--model", self.model]
+        if review and (self.worker_active() or Attempt.recover(self.folder).phase != "stills"):
+            raise ValueError("Esta revisión ya no está disponible. Vuelve a abrir el intento.")
+        if correction is not None:
+            return self._correct(log, command, correction)
         if not approved and PARENT[self.stage]:
             command.extend(["--iteration" if self.stage == "final_work" else "--final",
                             self.number.rsplit("-", 1)[0]])
@@ -350,7 +500,16 @@ class Attempt:
             command.extend(["--resolution", self.render["resolution"], "--fps", str(self.render["fps"])])
         self.save("render" if approved else "ejecutando")
         try:
-            execute(command, self.workspace, log)
+            if control is None:
+                execute(command, self.workspace, log)
+            else:
+                try:
+                    execute(command, self.workspace, log, control)
+                finally:
+                    control.finish()
+                if control.cancelled:
+                    self._cancelled(log)
+                    return
         except BaseException:
             self.save("incompleto")
             raise

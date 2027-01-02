@@ -29,11 +29,17 @@ El arranque prepara Python y comprueba Nebula. La ventana funciona en el equipo 
    iniciales son 1080p y 24 fps. La tarea independiente ofrece los mismos controles.
    Astra usa Baku para conservar el montaje y refinar las poses, las curvas, la cámara y los efectos.
    Revisa los stills, la prueba de movimiento y las notas de mejora cuando estén
-   disponibles. **Aprobar y renderizar** continúa ese intento con la selección guardada.
+   disponibles. Para pedir cambios escribe en **Corrección para el agente** y pulsa
+   **Enviar corrección**. El estudio conserva la versión anterior en `revisiones/`
+   y presenta nuevas imágenes para revisar. Puedes repetir este paso.
+   **Aprobar y renderizar** continúa ese intento con la selección guardada.
    La barra de render muestra los fotogramas guardados, el porcentaje y el tiempo
    transcurrido. Cuando hay suficientes fotogramas, también estima el tiempo restante
    de la secuencia. Si se desconoce el total, la barra se mantiene animada. Al llegar
    al 100 % aún queda finalizar y verificar el MP4.
+   **Cancelar render**, junto al tiempo restante, detiene los procesos de ese
+   render y devuelve el intento a revisión. La salida parcial queda en
+   `cancelados/`. Al volver a aprobar se inicia un render nuevo.
    Cycles usa AgX Very Low Contrast y PNG de 16 bits como base plana. El grading,
    las LUT opcionales y el sonido de la pieza corresponden a PostFX.
 5. Al terminar, revisa el MP4 con los controles del reproductor y escribe dos veces
@@ -61,10 +67,16 @@ reduce la reutilización accidental, pero no restringe los permisos de lectura
 del usuario de Windows. Las cinco tareas independientes y sus resultados anteriores
 se conservan sin cambios en su flujo de trabajo.
 
-Hasta que se guarda el ZIP, la copia de trabajo permanece sin cifrar. Si cierras la
-ventana antes, vuelve a **Revisar** en el estudio. Archiva los intentos incompletos
-antes de iniciar otro. No se ofrecen como base aprobable. El reproductor puede
-usar una copia temporal del MP4 que se retira al cambiar de pantalla o cerrar.
+Si el estudio se interrumpe, al volver a abrirlo mueve las sesiones interrumpidas
+e inactivas a `backups/<etapa>/<número>/`. Al pulsar **Empezar** para un intento
+nuevo, también respalda el trabajo pendiente de revisión o cifrado. Los procesos
+en ejecución y las entregas ZIP se conservan en su lugar. El número original
+queda reservado mediante `respaldo.json`.
+
+En **Entregas → Respaldos sin cifrar** puedes abrir la carpeta o restaurar un
+intento. Los respaldos se excluyen de Git y no se usan como base aprobada.
+Permanecen sin cifrar y pueden sincronizarse si la carpeta del proyecto está
+en OneDrive. Para proteger una entrega usa **Cifrar y guardar**.
 
 ## Instalación
 

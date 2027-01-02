@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import studio
 import notifications
+from render_control import RenderControl
 from render_options import check_final, render_options, target_frames
 from studio import Attempt
 
@@ -44,6 +45,136 @@ class StudioTest(unittest.TestCase):
         self.enterContext(patch.multiple(studio, ROOT=self.root, CACHE=self.root / "temp"))
         self.enterContext(patch.dict(os.environ, ASTRA_NO_CODEX="1"))
         os.environ.pop("ASTRA_FINAL_ENGINE", None)
+
+    def review_job(self):
+        folder = self.root / "final_work/1-1"
+        folder.mkdir(parents=True)
+        job = Attempt(folder, "a" * 32, "6.3 astra", "stills", render_options())
+        job.save("stills")
+        for name in ("stills", "work", "render"):
+            (job.run / name).mkdir(parents=True)
+        (job.run / "brief.md").write_text("Brief original", "utf-8")
+        (job.run / "work/plan.md").write_text("Plan original", "utf-8")
+        (job.run / "work/refinada.blend").write_bytes(b"original")
+        settings = {**job.render, "engine": "baku"}
+        (job.run / "work/render_settings.json").write_text(json.dumps(settings), "utf-8")
+        (job.run / "stills/pose.png").write_bytes(b"pose")
+        return job
+
+    def test_correction_requires_new_stills_and_recovers_on_failure(self):
+        job = self.review_job()
+        with self.assertRaisesRegex(ValueError, "corrección"):
+            job.start(print, correction="   ")
+        # En seco el worker real prepara el plan, pero no produce imágenes.
+        with self.assertRaisesRegex(ValueError, "imágenes"):
+            job.start(print, correction="Ajusta la cámara")
+        failed = job.run / "revisiones/1/fallido"
+        self.assertIn("Ajusta la cámara", (failed / "work/plan.md").read_text("utf-8"))
+        self.assertIn("Ajusta la cámara", (failed / "brief.md").read_text("utf-8"))
+        self.assertEqual((job.run / "work/plan.md").read_text("utf-8"), "Plan original")
+        self.assertEqual(job.stills()[0].read_bytes(), b"pose")
+        self.assertEqual(Attempt.recover(job.folder).phase, "stills")
+
+    def test_interrupted_render_backed_up_and_restorable(self):
+        job = self.review_job()
+        job.save("render")
+        frame = Path("final_work/1-1/render/frame_0001.png")
+        (job.workspace / frame).write_bytes(b"partial")
+        studio.backup_pending(interrupted_only=True)
+        backup = self.root / "backups/final_work/1-1"
+        self.assertEqual((backup / frame).read_bytes(), b"partial")
+        self.assertFalse((job.folder / studio.PENDING).exists())
+        self.assertFalse(studio.ready(job.stage, job.folder))
+        self.assertFalse(job.workspace.exists())
+        restored = Attempt.restore(job.folder)
+        self.assertEqual((restored.workspace / frame).read_bytes(), b"partial")
+        self.assertEqual(Attempt.recover(job.folder).phase, "render")
+        self.assertFalse(backup.exists())
+
+    def test_new_attempt_moves_idle_session_not_tools(self):
+        old = self.iteration()
+        studio.backup_pending(interrupted_only=True)
+        self.assertTrue(old.workspace.exists())
+        new = Attempt.create("iteration", "6.3 astra")
+        self.assertEqual(new.number, "3")
+        self.assertFalse((new.workspace / "iteration/2").exists())
+        backup = self.root / "backups/iteration/2"
+        self.assertTrue((backup / "iteration/2/publish/preview.mp4").is_file())
+        self.assertFalse((backup / "tools").exists())
+        self.assertTrue((self.root / "tools").is_dir())
+        restored = Attempt.restore(old.folder)
+        self.assertTrue((restored.workspace / "tools").is_junction())
+        self.assertEqual(restored.phase, "listo")
+        self.assertTrue(restored.seal("clave").is_file())
+        self.assertTrue(new.workspace.exists())
+
+    def test_active_locked_or_encrypted_jobs_are_left_alone(self):
+        job = self.review_job()
+        job.save("render")
+        with patch.object(Attempt, "worker_active", return_value=True):
+            studio.backup_pending()
+        self.assertTrue(job.workspace.exists())
+        (job.workspace / ".completado").touch()
+        studio.backup_pending(interrupted_only=True)
+        self.assertTrue(job.workspace.exists())
+        (job.folder / studio.ZIP).touch()
+        studio.backup_pending()
+        self.assertTrue(job.workspace.exists())
+
+    def test_backup_never_overwrites_or_blocks_new_work(self):
+        job = self.review_job()
+        existing = self.root / "backups/final_work/1-1"
+        existing.mkdir(parents=True)
+        (existing / "original").write_bytes(b"previous")
+        errors = []
+        new = Attempt.create("iteration", "6.3 astra", report=errors.append)
+        self.assertIn("No se pudo respaldar", errors[0])
+        self.assertTrue(new.workspace.exists())
+        self.assertEqual((existing / "original").read_bytes(), b"previous")
+        self.assertTrue((job.folder / studio.PENDING).exists())
+        self.assertTrue(job.workspace.exists())
+
+    def test_correction_keeps_previous_scene_and_returns_to_review(self):
+        job = self.review_job()
+        def correct(command, workspace, log):
+            self.assertIn("correct", command)
+            self.assertEqual(job.stills(), [])
+            self.assertIn("Más luz", (job.run / "work/correccion.md").read_text("utf-8"))
+            (job.run / "work/refinada.blend").write_bytes(b"edited")
+            (job.run / "stills/nueva.png").write_bytes(b"new")
+
+        with patch.object(studio, "execute", side_effect=correct):
+            job.start(print, correction="Más luz")
+        self.assertEqual(Attempt.recover(job.folder).phase, "stills")
+        self.assertEqual([p.name for p in job.stills()], ["nueva.png"])
+        self.assertEqual((job.run / "revisiones/1/stills/pose.png").read_bytes(), b"pose")
+        self.assertEqual((job.run / "revisiones/1/work/refinada.blend").read_bytes(), b"original")
+
+    def test_cancel_render_returns_to_review_and_isolates_partial_output(self):
+        job = self.review_job()
+        control = RenderControl()
+        (job.run / "work/freeze.blend").write_bytes(b"frozen")
+        (job.run / "render/final.mp4").write_bytes(b"partial")
+        # Sustituto local del agente y un hijo que hereda stdout.
+        (self.root / "scripts/studio_worker.py").write_text(
+            "import subprocess, sys, time\n"
+            "assert sys.stdin.buffer.read(1) == b'1'\n"
+            "subprocess.Popen([sys.executable, '-c', 'import time;time.sleep(3)'])\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(3)\n", "utf-8")
+        def report(line):
+            if line == "ready":
+                self.assertTrue(control.cancel())
+        with patch.object(job, "assess") as assess:
+            job.start(report, approved=True, control=control)
+            assess.assert_not_called()
+        self.assertTrue(control.cancelled and control.finished)
+        self.assertFalse(control.cancel())
+        self.assertEqual(Attempt.recover(job.folder).phase, "stills")
+        self.assertEqual(list((job.run / "render").iterdir()), [])
+        self.assertEqual((job.run / "cancelados/1/render/final.mp4").read_bytes(), b"partial")
+        self.assertTrue((job.run / "cancelados/1/freeze.blend").is_file())
+        self.assertTrue((job.run / "work/refinada.blend").is_file())
 
     def test_render_progress_during_baku_publication(self):
         run = self.root / "final_work/1-1"

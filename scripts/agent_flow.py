@@ -145,7 +145,7 @@ def resolve_cli(cli):
     return exe, {**os.environ, "CODEX_HOME": str(Path.home() / ".codex2")}
 
 
-def invoke_agent(run, args):
+def invoke_agent(run, args, *, phase_note=""):
     if args.dry_run:
         print("Ensayo en seco. Sin agente.")
         return
@@ -164,24 +164,26 @@ def invoke_agent(run, args):
                        else ["--skip-git-repo-check", "--json"])
     if not claude:
         command.append("-")
-    relative = run.relative_to(ROOT).as_posix()
+    root = run.parents[1]
+    relative = run.relative_to(root).as_posix()
     prompt = (f"Lee AGENTS.md, {relative}/work/plan.md y {relative}/brief.md. "
               "Ejecuta solo los pasos activos de esta corrida en el orden del plan. "
               "Respeta las aprobaciones. Un solo agente, sin subagentes.")
     if run.parent.name == "final_work":
         if args.engine == "baku":
             env = {**(env or os.environ), **session_env()}
-            env["PATH"] = str(ROOT / "tools/baku/bin") + os.pathsep + env.get("PATH", "")
+            env["PATH"] = str(root / "tools/baku/bin") + os.pathsep + env.get("PATH", "")
             prompt += f" Usa ba --session {env['BAKU_SESSION']} con el BAKU_RUNTIME_DIR heredado."
-        prompt += (f" Refina la animación en {args.engine.capitalize()} conservando el montaje aprobado. "
-                   "Aplica work/render_settings.json desde la importación y reserva el grading para PostFX.")
+        prompt += (f" Usa {args.engine.capitalize()} y respeta work/render_settings.json. "
+                   "Reserva el grading para PostFX.")
+        prompt += phase_note or " Refina la animación conservando el montaje aprobado."
     if studio:
         from activity import INSTRUCTIONS
         prompt += INSTRUCTIONS
         progress(f"Iniciando el agente con el perfil {args.model}")
     launcher = f"{exe} · CODEX_HOME={env['CODEX_HOME']}" if env and not claude and env.get("CODEX_HOME") else exe
     print(f"Perfil {args.model} con {launcher} ({model or 'modelo configurado en el CLI'})", flush=True)
-    result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=ROOT, env=env)
+    result = subprocess.run(command, input=prompt, encoding="utf-8", cwd=root, env=env)
     if result.returncode:
         raise SystemExit(result.returncode)
 

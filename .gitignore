@@ -1,4 +1,5 @@
 tools/
+backups/
 .venv/
 .claude/skills/
 .agents/skills/
